@@ -1,3 +1,4 @@
+// @ts-check
 import { readImage } from "../utils/imageInput.js";
 import { readText } from "./ocrService.js";
 import { describeQr, scanQr } from "./qrDecoder.js";
@@ -5,9 +6,14 @@ import { assess } from "./scorer.js";
 import { retrieve } from "./ragService.js";
 import { analyzeWithAi } from "./aiService.js";
 
+/** @typedef {import('../types/scan.js').ScanResult} ScanResult */
+/** @typedef {NonNullable<Parameters<typeof analyzeWithAi>[0]> & { qr?: { payload: string } }} DeepInput */
+
+/** @param {DeepInput} input @param {ScanResult} baseline */
 export async function assessDeep(input, baseline, services = { retrieve, analyzeWithAi }) {
   const coverage = { rag: "skipped", ai: "skipped" };
   const query = [input.text, input.ocrText, input.qr?.payload].filter(Boolean).join("\n").slice(0, 8000);
+  /** @type {Awaited<ReturnType<typeof retrieve>>} */
   let docs = [];
   if (query.trim()) {
     try {
@@ -21,7 +27,7 @@ export async function assessDeep(input, baseline, services = { retrieve, analyze
     const aiReport = await services.analyzeWithAi({ ...input, docs });
     coverage.ai = "ok";
     const ranking = ["green", "yellow", "red"];
-    const aiRisk = aiReport.level.toLowerCase();
+    const aiRisk = /** @type {ScanResult['risk']} */ (aiReport.level.toLowerCase());
     return {
       ...baseline,
       risk: ranking.indexOf(aiRisk) > ranking.indexOf(baseline.risk) ? aiRisk : baseline.risk,
@@ -43,6 +49,7 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
 
   const qr = scanQr(image);
   if (qr) {
+    /** @type {ScanResult} */
     const baseline = {
       risk: "yellow",
       signals: describeQr(qr),
@@ -53,6 +60,7 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
 
   const text = await readText(image);
   if (!text) {
+    /** @type {ScanResult} */
     const baseline = {
       risk: "yellow",
       signals: ["Không đọc được chữ hoặc mã QR trong ảnh."],
@@ -61,6 +69,7 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
     return deep ? assessDeep({ imageBase64 }, baseline) : baseline;
   }
   const result = assess(text);
+  /** @type {ScanResult} */
   const baseline = {
     risk: result.risk === "red" ? "red" : "yellow",
     signals: [...result.signals, "Kết quả dựa trên chữ đọc từ ảnh. Ảnh biên lai không xác minh giao dịch."],

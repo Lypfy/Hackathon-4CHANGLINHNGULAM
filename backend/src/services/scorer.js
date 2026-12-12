@@ -1,3 +1,5 @@
+// @ts-check
+/** @type {Array<[string[], string]>} */
 const rules = [
   [["otp", "mật khẩu"], "Có nhắc tới mã OTP hoặc mật khẩu."],
   [["chuyển tiền", "chuyển khoản", "đặt cọc"], "Có yêu cầu liên quan đến chuyển tiền."],

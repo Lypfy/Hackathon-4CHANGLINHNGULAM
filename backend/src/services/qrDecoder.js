@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Jimp } from "jimp";
 
+/** @type {typeof import("jsqr").default} */
 const jsQR = createRequire(import.meta.url)("jsqr");
 const defaultBanks = JSON.parse(
   readFileSync(new URL("../../data/banks.json", import.meta.url), "utf8"),
@@ -40,6 +41,7 @@ const BANK_ALIASES = {
   lienvietpostbank: "lpbank",
 };
 
+/** @param {string} text */
 function fields(text) {
   const input = Array.from(text);
   const result = new Map();
@@ -56,6 +58,7 @@ function fields(text) {
   return result;
 }
 
+/** @param {string} payload */
 function validChecksum(payload) {
   if (!/6304[0-9a-f]{4}$/i.test(payload)) return false;
   let crc = 0xffff;
@@ -159,6 +162,7 @@ export function describeQr(payload) {
   return signals;
 }
 
+/** @param {import("../utils/imageInput.js").ScanImage} image */
 export function scanQr(image) {
   const { data, width, height } = image.bitmap;
   const pixels = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
