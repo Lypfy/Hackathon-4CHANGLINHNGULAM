@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Kiểm thử danh sách người thân</title>
+<output id="result">PENDING</output>
+<iframe id="panel" title="Side Panel" style="width:460px;height:800px"></iframe>
+<script type="module">
+  const panel = document.querySelector("#panel");
+  const template = await (await fetch("../extension/sidepanel/panel.html")).text();
+  const base = new URL("../extension/sidepanel/", location.href);
+  const stub = `
+    <script>
+      const saved = { recipientPhonesInput: "0912345678,+84987654321" };
+      let phones = [], failSave = false, holdSave = false, saveCount = 0;
+      window.testState = { saved, fail(value) { failSave = value; },
+        hold(value) { holdSave = value; }, count() { return saveCount; },
+        phones() { return phones; } };
+      chrome.storage = {
+        local: {
+          async get(keys) { return typeof keys === "object" ? { ...keys, ...saved } : saved; },
+          async set(values) { Object.assign(saved, values); }
+        },
+        session: { async get() { return {}; } },
+        onChanged: { addListener() {} }
+      };
+      window.fetch = async (url, options = {}) => {
+        const path = new URL(url).pathname;
+        if (path === "/api/health") return Response.json({ ok: true, device: "online" });
+        if (options.method === "POST") {
+          saveCount++;
+          if (holdSave) await new Promise(resolve => { window.releaseSave = resolve; });
+          if (failSave) return Response.json({ detail: "Lỗi lưu thử nghiệm" }, { status: 503 });
+          phones = [...new Set(JSON.parse(options.body).phones.map(p => p.replace(/^0/, "+84")))];
+        }
+        return Response.json({ recipients: phones });
+      };
+    <\/script>`;
+  panel.srcdoc = template.replace("<head>", '<head><base href="' + base + '">' + stub);
+  await new Promise(resolve => panel.onload = resolve);
+  const win = panel.contentWindow;
+  const doc = win.document;
+  const state = win.testState;
+  const rows = () => [...doc.querySelectorAll("#recipient-list li span")].map(el => el.textContent);
+  const input = doc.querySelector("#recipient-phones-input");
+  const submit = () => doc.querySelector("#recipient-form").requestSubmit();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 30));
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+  try {
+    await tick();
+    check(rows().join(",") === "+84912345678,+84987654321", "Migrate old saved phones");
+    const settings = doc.querySelector("#recipient-settings");
+    const summary = settings.querySelector("summary");
+    const arrow = () => win.getComputedStyle(summary, "::after");
+    check(!settings.open && settings.getBoundingClientRect().height <= 64, "Settings initially collapsed");
+    const closedTransform = arrow().transform;
+    check(arrow().position === "absolute" && arrow().right === "16px", "Arrow stays inside summary");
+    summary.click();
+    check(settings.open && input.getBoundingClientRect().height > 0, "Open settings");
+    check(arrow().transform !== closedTransform, "Arrow points up when expanded");
+    summary.click();
+    check(!settings.open, "Close settings");
+    summary.click();
+    input.value = "+84912345678";
+    submit();
+    await tick();
+    check(rows().length === 2 && doc.querySelector("#recipient-status").textContent.includes("đã có"), "Reject duplicate");
+    input.value = "abc";
+    submit();
+    await tick();
+    check(rows().length === 2 && input.value === "abc", "Keep invalid input");
+    state.fail(true);
+    input.value = "0824090091";
+    submit();
+    await tick();
+    check(rows().length === 2 && input.value === "0824090091", "Keep input on API failure");
+    state.fail(false);
+    state.hold(true);
+    submit();
+    await tick();
+    const count = state.count();
+    submit();
+    await tick();
+    check(state.count() === count, "Serialize saves");
+    state.hold(false);
+    win.releaseSave();
+    await tick();
+    check(rows()[2] === "+84824090091" && input.value === "", "Normalize and clear input");
+    check(input.disabled && doc.querySelector("#save-recipients-btn").disabled, "Enforce three recipients");
+    while (rows().length) {
+      doc.querySelector("#recipient-list button").click();
+      await tick();
+    }
+    check(state.phones().length === 0 && state.saved.recipientPhonesInput === "" && !input.disabled, "Delete final recipient");
+    await win.loadInitialRecipients();
+    check(rows().length === 0 && state.phones().length === 0, "Reload explicit empty list");
+    document.querySelector("#result").textContent = "PASS";
+  } catch (error) {
+    document.querySelector("#result").textContent = "FAIL " + error.message;
+  }
+</script>

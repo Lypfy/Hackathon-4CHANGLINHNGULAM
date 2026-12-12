@@ -328,6 +328,18 @@ test("analyze-batch returns per-item redFlags, advice and URL checks, and recipi
   });
   assert.equal(alertRes.status, 200);
   assert.deepEqual(smsCalls[0].recipientsOverride, ["+84824090091"]);
+
+  const cleared = await fetch(base + "/settings/recipients", {
+    method: "POST", headers, body: JSON.stringify({ phones: [] }),
+  });
+  assert.deepEqual(await cleared.json(), { recipients: [], custom: true });
+  const reloaded = await fetch(base + "/settings/recipients", { headers });
+  assert.deepEqual(await reloaded.json(), { recipients: [], custom: true });
+  await fetch(base + "/alert", {
+    method: "POST", headers,
+    body: JSON.stringify({ requestId: results[1].requestId, confirmed: true }),
+  });
+  assert.deepEqual(smsCalls[1].recipientsOverride, []);
 });
 
 test("batch blacklist checks are isolated per message and fail with a warning", async t => {

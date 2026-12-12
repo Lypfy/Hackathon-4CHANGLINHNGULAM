@@ -144,13 +144,6 @@ export function createDeepAnalysisRouter(options = {}) {
     const normalized = [
       ...new Set(rawPhones.map(normalizeRecipientPhone).filter(Boolean)),
     ];
-    if (normalized.length === 0) {
-      runtimeRecipients = null;
-      return response.set("Cache-Control", "no-store").json({
-        recipients: activeRecipients(),
-        custom: false,
-      });
-    }
     if (
       normalized.length > 3 ||
       !normalized.every(phone => /^\+[1-9]\d{7,14}$/.test(phone))
