@@ -17,6 +17,7 @@
  * @property {{ reasons: Reason[] }[]} [urlReports]
  * @property {{ reasons: Reason[] } | null} [qrReport]
  * @property {ScoringAiReport | null} [aiReport]
+ * @property {Array<{id:string,name:string}>} [scenarios]
  * @property {BlacklistHit[]} [blacklistHits]
  * @property {Partial<Coverage>} [coverage]
  * @property {AnalyzeInput["source"]} source

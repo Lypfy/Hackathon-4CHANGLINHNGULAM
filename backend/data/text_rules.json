@@ -1,0 +1,28 @@
+[
+  {
+    "id": "TEXT_OTP",
+    "phrases": [
+      "otp",
+      "mật khẩu"
+    ],
+    "message": "Có nhắc tới mã OTP hoặc mật khẩu."
+  },
+  {
+    "id": "TEXT_TRANSFER",
+    "phrases": [
+      "chuyển tiền",
+      "chuyển khoản",
+      "đặt cọc"
+    ],
+    "message": "Có yêu cầu liên quan đến chuyển tiền."
+  },
+  {
+    "id": "TEXT_URGENCY",
+    "phrases": [
+      "gấp",
+      "ngay lập tức",
+      "trong 5 phút"
+    ],
+    "message": "Nội dung có dấu hiệu thúc giục."
+  }
+]

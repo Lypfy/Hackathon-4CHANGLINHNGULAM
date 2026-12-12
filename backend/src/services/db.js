@@ -2,7 +2,7 @@ import sql from 'mssql';
 
 let poolPromise;
 
-function connectionConfig() {
+export function connectionConfig() {
   const connectionString = process.env.SQL_CONNECTION_STRING || process.env.SQLSERVER_CONNECTION_STRING;
   if (connectionString?.trim()) return connectionString.trim();
   for (const key of ['DB_SERVER', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD']) {
@@ -29,6 +29,44 @@ export async function getPool() {
     poolPromise = pending;
   }
   return poolPromise;
+}
+
+/** @returns {Promise<Array<{id:string, phrases:string[], message:string}>>} */
+export async function listTextRules() {
+  const pool = await getPool();
+  const result = await pool.request().query(
+    'SELECT id, phrases, message FROM dbo.text_rules WHERE enabled = 1 ORDER BY id');
+  return result.recordset.map(row => {
+    const phrases = JSON.parse(row.phrases);
+    if (!Array.isArray(phrases) || !phrases.length ||
+        !phrases.every(phrase => typeof phrase === 'string' && phrase.trim())) {
+      throw new Error('Invalid text rule phrases');
+    }
+    return { id: row.id, phrases, message: row.message };
+  });
+}
+
+export async function listScenarios() {
+  const pool = await getPool();
+  const result = await pool.request().query('SELECT id, name, description FROM dbo.scenarios ORDER BY id');
+  return result.recordset;
+}
+
+/** @returns {Promise<Array<{id:string, name:string, officialDomains:string[], keywords:string[]}>>} */
+export async function listBrands() {
+  const pool = await getPool();
+  const result = await pool.request().query('SELECT id, name, official_domains, keywords FROM dbo.brands ORDER BY id');
+  return result.recordset.map(row => ({
+    id: row.id, name: row.name, officialDomains: JSON.parse(row.official_domains), keywords: JSON.parse(row.keywords),
+  }));
+}
+
+export async function findBank(bin) {
+  const pool = await getPool();
+  const result = await pool.request().input('bin', sql.Char(6), bin)
+    .query('SELECT name, aliases FROM dbo.banks WHERE bin = @bin');
+  const row = result.recordset[0];
+  return row ? { name: row.name, aliases: JSON.parse(row.aliases) } : null;
 }
 
 export async function checkDbHealth() {
@@ -58,7 +96,14 @@ export async function checkBlacklist({ domains = [], phones = [], accounts = [] 
     if (!Array.isArray(values)) throw new TypeError(`Invalid blacklist input: ${type}`);
     const unique = new Set(values.filter(value => typeof value === 'string').map(value => normalize(value.trim())));
     for (const value of unique) {
-      if (value && value.length <= 2048) candidates.push({ type, value });
+      if (!value || value.length > 2048) continue;
+      candidates.push({ type, value });
+      if (type === 'domain') {
+        const labels = value.split('.');
+        for (let i = 1; i < labels.length - 1; i++) {
+          candidates.push({ type, value: labels.slice(i).join('.') });
+        }
+      }
     }
   }
   if (!candidates.length) return [];

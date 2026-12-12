@@ -1,46 +1,9 @@
-import { readFileSync } from "node:fs";
+import { findBank } from "./db.js";
 import { createRequire } from "node:module";
 import { Jimp } from "jimp";
 
 /** @type {typeof import("jsqr").default} */
 const jsQR = createRequire(import.meta.url)("jsqr");
-const defaultBanks = JSON.parse(
-  readFileSync(new URL("../../data/banks.json", import.meta.url), "utf8"),
-);
-
-const BANK_ALIASES = {
-  vcb: "vietcombank",
-  vietcombank: "vietcombank",
-  ctg: "vietinbank",
-  vietinbank: "vietinbank",
-  bidv: "bidv",
-  agribank: "agribank",
-  tcb: "techcombank",
-  techcombank: "techcombank",
-  mb: "mbbank",
-  mbbank: "mbbank",
-  "mb bank": "mbbank",
-  vpb: "vpbank",
-  vpbank: "vpbank",
-  acb: "acb",
-  tpb: "tpbank",
-  tpbank: "tpbank",
-  stb: "sacombank",
-  sacombank: "sacombank",
-  vib: "vib",
-  shb: "shb",
-  hdb: "hdbank",
-  hdbank: "hdbank",
-  msb: "msb",
-  ocb: "ocb",
-  eib: "eximbank",
-  eximbank: "eximbank",
-  seabank: "seabank",
-  lpb: "lpbank",
-  lpbank: "lpbank",
-  lienvietpostbank: "lpbank",
-};
-
 /** @param {string} text */
 function fields(text) {
   const input = Array.from(text);
@@ -86,7 +49,7 @@ function normalizeBank(value) {
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) return "";
-  return BANK_ALIASES[cleaned] ?? cleaned.replace(/\s+/g, "");
+  return cleaned.replace(/\s+/g, "");
 }
 
 function normalizeAccount(value) {
@@ -106,7 +69,7 @@ function formatVnd(amount) {
   return `${new Intl.NumberFormat("vi-VN").format(amount)} VND`;
 }
 
-export function parseEmvCo(payload, banks = defaultBanks) {
+export function parseEmvCo(payload, banks = {}) {
   const empty = {
     isVietQr: false,
     validCrc: false,
@@ -143,9 +106,21 @@ export function parseEmvCo(payload, banks = defaultBanks) {
   return { isVietQr: true, validCrc, bin, bank, account, amount, message };
 }
 
-export function describeQr(payload) {
+async function readBankForQr(payload, ctx) {
+  const parsed = parseEmvCo(payload, ctx.banks);
+  if (!parsed.validCrc || !parsed.bin || ctx.banks) return { parsed, aliases: ctx.aliases ?? [] };
+  try {
+    const bank = await findBank(parsed.bin);
+    parsed.bank = bank?.name ?? null;
+    return { parsed, aliases: bank?.aliases ?? [] };
+  } catch {
+    return { parsed, aliases: [], lookupFailed: true };
+  }
+}
+
+export async function describeQr(payload, ctx = {}) {
   if (/^https?:\/\//i.test(payload)) return ["Mã QR chứa đường link. Hãy kiểm tra địa chỉ trước khi mở."];
-  const parsed = parseEmvCo(payload, defaultBanks);
+  const { parsed } = await readBankForQr(payload, ctx);
   if (!parsed.isVietQr) {
     return ["Ảnh có mã QR. Hệ thống chưa xác minh được mục đích của mã."];
   }
@@ -216,8 +191,7 @@ export async function decodeVietQr(imageInput, ctx = {}) {
     };
   }
 
-  const banks = ctx.banks ?? defaultBanks;
-  const parsed = parseEmvCo(payload, banks);
+  const { parsed, aliases, lookupFailed } = await readBankForQr(payload, ctx);
   if (!parsed.isVietQr) {
     return {
       ...empty,
@@ -238,6 +212,7 @@ export async function decodeVietQr(imageInput, ctx = {}) {
     qrUrl: null,
     valid: parsed.validCrc,
     bank: parsed.bank,
+    aliases,
     bin: parsed.bin,
     account: parsed.account,
     amount: parsed.amount,
@@ -267,6 +242,10 @@ export async function decodeVietQr(imageInput, ctx = {}) {
     evidence: `${bankDisplay} ${masked}`,
   }];
 
+  if (lookupFailed) reasons.push({
+    code: "BANK_DIRECTORY_UNAVAILABLE", severity: "warning",
+    message: "Chưa tra được tên ngân hàng theo BIN.", evidence: parsed.bin,
+  });
   const blacklist = new Set(
     Array.from(ctx.blacklistAccounts ?? [], normalizeAccount).filter(Boolean),
   );
@@ -291,12 +270,12 @@ export function checkQrMismatch(qrReport, extracted) {
     ...(extracted.bank ? [extracted.bank] : []),
   ].map(item => String(item).trim()).filter(Boolean);
 
-  if (mentionedBanks.length > 0 && (qrReport.bank || qrReport.bin)) {
+  if (mentionedBanks.length > 0 && (qrReport.bank || mentionedBanks.every(name => /^\d{6}$/.test(name)))) {
     const qrBankNorm = normalizeBank(qrReport.bank ?? "");
     const qrBin = qrReport.bin ?? "";
     const matched = mentionedBanks.some(bankName => {
       const norm = normalizeBank(bankName);
-      return (qrBankNorm && norm === qrBankNorm) || (qrBin && bankName.includes(qrBin));
+      return (qrBankNorm && (norm === qrBankNorm || qrReport.aliases?.some(alias => normalizeBank(alias) === norm))) || (qrBin && bankName.includes(qrBin));
     });
     if (!matched) {
       const qrLabel = qrReport.bank ?? `BIN ${qrReport.bin}`;

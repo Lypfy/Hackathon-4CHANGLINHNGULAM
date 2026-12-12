@@ -1,3 +1,4 @@
+import { connectionConfig } from '../src/services/db.js';
 import sql from 'mssql';
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
@@ -61,23 +62,6 @@ export function validateData(scenarios, articles, blacklist) {
   }
 }
 
-function connectionConfig() {
-  if (process.env.SQLSERVER_CONNECTION_STRING?.trim()) {
-    return process.env.SQLSERVER_CONNECTION_STRING.trim();
-  }
-  for (const key of ['DB_SERVER', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD']) {
-    if (!process.env[key]?.trim()) throw new Error(`Missing environment variable: ${key}.`);
-  }
-  const port = Number(process.env.DB_PORT || 1433);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid DB_PORT.');
-  return {
-    server: process.env.DB_SERVER.trim(), database: process.env.DB_DATABASE.trim(),
-    user: process.env.DB_USER.trim(), password: process.env.DB_PASSWORD, port,
-    connectionTimeout: 15000, requestTimeout: 60000,
-    options: { encrypt: true, trustServerCertificate: false },
-  };
-}
-
 async function embed(article, apiKey) {
   const key = embeddingKey(article);
   const cachePath = new URL(`${key}.json`, cacheDirectory);
@@ -128,8 +112,39 @@ async function embed(article, apiKey) {
   }
 }
 
+const load = async name => JSON.parse(await readFile(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
+
+async function seedCatalogs(transaction) {
+  const rules = await load('text_rules');
+  for (const rule of rules) {
+    await new sql.Request(transaction)
+      .input('id', sql.NVarChar(80), rule.id)
+      .input('phrases', sql.NVarChar(sql.MAX), JSON.stringify(rule.phrases))
+      .input('message', sql.NVarChar(500), rule.message)
+      .query(`IF NOT EXISTS (SELECT 1 FROM dbo.text_rules WHERE id=@id)
+        INSERT dbo.text_rules(id,phrases,message) VALUES(@id,@phrases,@message)`);
+  }
+  const [banks, aliases, brands] = await Promise.all([load('banks'), load('bank_aliases'), load('brands')]);
+  for (const [bin, name] of Object.entries(banks)) {
+    await new sql.Request(transaction)
+      .input('bin', sql.Char(6), bin)
+      .input('name', sql.NVarChar(200), name)
+      .input('aliases', sql.NVarChar(sql.MAX), JSON.stringify(aliases[bin] ?? []))
+      .query(`IF NOT EXISTS (SELECT 1 FROM dbo.banks WHERE bin=@bin)
+        INSERT dbo.banks(bin,name,aliases) VALUES(@bin,@name,@aliases)`);
+  }
+  for (const brand of brands) {
+    await new sql.Request(transaction)
+      .input('id', sql.NVarChar(80), brand.id)
+      .input('name', sql.NVarChar(200), brand.name)
+      .input('domains', sql.NVarChar(sql.MAX), JSON.stringify(brand.officialDomains))
+      .input('keywords', sql.NVarChar(sql.MAX), JSON.stringify(brand.keywords))
+      .query(`IF NOT EXISTS (SELECT 1 FROM dbo.brands WHERE id=@id)
+        INSERT dbo.brands(id,name,official_domains,keywords) VALUES(@id,@name,@domains,@keywords)`);
+  }
+}
+
 export async function main() {
-  const load = async name => JSON.parse(await readFile(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
   const [scenarios, articles, blacklist] = await Promise.all([
     load('scenarios'), load('kb_articles'), load('blacklist'),
   ]);
@@ -159,6 +174,7 @@ export async function main() {
     transaction.on('rollback', () => { rolledBack = true; });
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
+      await seedCatalogs(transaction);
       for (const row of scenarios) {
         await new sql.Request(transaction)
           .input('id', sql.NVarChar(80), row.id)
@@ -220,7 +236,24 @@ export async function main() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  main().catch(error => {
+  const run = process.argv.includes('--catalogs-only') ? async () => {
+    const pool = await new sql.ConnectionPool(connectionConfig()).connect();
+    try {
+      const transaction = new sql.Transaction(pool);
+      await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+      try {
+        await seedCatalogs(transaction);
+        await transaction.commit();
+        console.log('Bank and brand catalogs initialized.');
+      } catch (error) {
+        await transaction.rollback().catch(() => {});
+        throw error;
+      }
+    } finally {
+      await pool.close();
+    }
+  } : main;
+  run().catch(error => {
     // Driver errors can contain connection details; only display their code/number.
     if (error instanceof sql.ConnectionError || error instanceof sql.RequestError || error instanceof sql.TransactionError) {
       console.error(`Seed failed: SQL ${error.code || 'ERROR'}${error.number ? ` (${error.number})` : ''}.`);

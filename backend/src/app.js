@@ -1,16 +1,16 @@
 // @ts-check
 import express from "express";
-import scans from "./routes/analyze.js";
+import { createScansRouter } from "./routes/analyze.js";
 
 import { createDeepAnalysisRouter } from "./routes/deepAnalysis.js";
 
-/** @param {Parameters<typeof createDeepAnalysisRouter>[0]} [analysisOptions] */
+/** @param {Parameters<typeof createDeepAnalysisRouter>[0] & Parameters<typeof createScansRouter>[0]} [analysisOptions] */
 export function createApp(analysisOptions) {
   const app = express();
   app.disable("x-powered-by");
 
   app.get("/health", (_request, response) => response.json({ status: "ok" }));
-  app.use("/api/v1/scans", scans);
+  app.use("/api/v1/scans", createScansRouter(analysisOptions));
   app.use("/api", createDeepAnalysisRouter(analysisOptions));
 
   app.use((_request, response) => response.status(404).json({ detail: "Không tìm thấy API." }));

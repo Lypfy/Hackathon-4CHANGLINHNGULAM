@@ -62,14 +62,14 @@ test("parseEmvCo parses valid VietQR fields including bank name, amount and mess
   });
 });
 
-test("parseEmvCo and describeQr mask account numbers and accept lowercase VietQR hex/AID", () => {
+test("parseEmvCo and describeQr mask account numbers and accept lowercase VietQR hex/AID", async () => {
   const payload = buildVietQr({ aid: "a000000727", lowercaseCrc: true });
   const parsed = parseEmvCo(payload, banks);
   assert.equal(parsed.isVietQr, true);
   assert.equal(parsed.validCrc, true);
   assert.equal(parsed.bank, "Vietcombank");
 
-  const signals = describeQr(payload);
+  const signals = await describeQr(payload, { banks });
   assert.ok(signals.some(signal => signal.includes("Vietcombank") && signal.includes("9012")));
   assert.ok(signals.every(signal => !signal.includes("123456789012")));
 });
@@ -77,7 +77,7 @@ test("parseEmvCo and describeQr mask account numbers and accept lowercase VietQR
 test("decodeVietQr returns QR_INFO with masked account for a valid VietQR", async () => {
   const blank = await new Jimp({ width: 32, height: 32, color: 0xffffffff }).getBuffer("image/png");
   const payload = buildVietQr({ amount: "200000" });
-  const result = await decodeVietQr(blank, { banks, scanner: () => payload });
+  const result = await decodeVietQr(blank, { banks, aliases: ["VCB"], scanner: () => payload });
 
   assert.equal(result.found, true);
   assert.equal(result.valid, true);
@@ -95,7 +95,7 @@ test("decodeVietQr returns QR_INFO with masked account for a valid VietQR", asyn
 test("decodeVietQr returns QR_CRC_INVALID warning when CRC is broken", async () => {
   const blank = await new Jimp({ width: 32, height: 32, color: 0xffffffff }).getBuffer("image/png");
   const payload = buildVietQr().slice(0, -4) + "0000";
-  const result = await decodeVietQr(blank, { banks, scanner: () => payload });
+  const result = await decodeVietQr(blank, { banks, aliases: ["VCB"], scanner: () => payload });
 
   assert.equal(result.found, true);
   assert.equal(result.valid, false);
@@ -123,7 +123,7 @@ test("decodeVietQr flags blacklisted account as critical QR_ACCOUNT_BLACKLIST", 
 test("checkQrMismatch flags critical QR_MISMATCH for bank, account and amount mismatches", async () => {
   const blank = await new Jimp({ width: 32, height: 32, color: 0xffffffff }).getBuffer("image/png");
   const payload = buildVietQr({ bin: "970436", account: "123456789012", amount: "200000" });
-  const qrReport = await decodeVietQr(blank, { banks, scanner: () => payload });
+  const qrReport = await decodeVietQr(blank, { banks, aliases: ["VCB"], scanner: () => payload });
 
   assert.deepEqual(
     checkQrMismatch(qrReport, { bank: "VCB", account: "123456789012", amount: 200000 }),

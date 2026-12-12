@@ -112,7 +112,7 @@ test("câu đọc tiếng Việt ngắn và có hành động phù hợp", () =>
 });
 
 test("tương thích báo cáo risk của Gemini và không tự gán confidence", () => {
-  const missing = score({ ...complete, aiReport: { risk: "red", scenarioId: "SC002" } });
+  const missing = score({ ...complete, scenarios: [{ id: "SC002", name: "Cài VNeID hoặc dịch vụ công giả" }], aiReport: { risk: "red", scenarioId: "SC002" } });
   assert.equal(missing.level, "YELLOW");
   assert.deepEqual(missing.scenario, { id: "SC002", name: "Cài VNeID hoặc dịch vụ công giả" });
   assert.equal(score({ ...complete, aiReport: { risk: "red", confidence: 1.5 } }).level, "YELLOW");
@@ -124,4 +124,14 @@ test("dữ liệu trùng danh sách chặn lên RED và che số tài khoản", 
   assert.equal(result.level, "RED");
   assert.ok(result.reasons.some(reason => reason.code === "BLACKLIST_ACCOUNT" && reason.evidence === "****7890"));
   assert.doesNotMatch(JSON.stringify(result), /001234567890/u);
+});
+
+test("text rules come from the supplied repository and support edits and missing data", async () => {
+  const { assess } = await import("../src/services/scorer.js");
+  const rule = { id: "DB_RULE", phrases: ["YÊU CẦU MỚI"], message: "Thông báo từ DB" };
+  assert.equal((await assess("yêu cầu mới", async () => [rule])).risk, "yellow");
+  assert.deepEqual((await assess("yêu cầu mới", async () => [rule])).signals, ["Thông báo từ DB"]);
+  assert.equal((await assess("otp", async () => [rule])).risk, "green");
+  assert.equal((await assess("tin nhắn", async () => [])).risk, "yellow");
+  assert.equal((await assess("tin nhắn", async () => { throw Error("DB offline"); })).risk, "yellow");
 });

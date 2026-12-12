@@ -8,7 +8,7 @@ import { assess, score } from "./scorer.js";
 import { retrieve } from "./ragService.js";
 import { analyzeWithAi } from "./aiService.js";
 import { analyzeUrl } from "./urlAnalyzer.js";
-import { checkBlacklist } from "./db.js";
+import { checkBlacklist, listScenarios, listTextRules } from "./db.js";
 
 /** @typedef {import('../types/scan.js').ScanResult} ScanResult */
 /** @typedef {NonNullable<Parameters<typeof analyzeWithAi>[0]> & { qr?: { payload: string } }} DeepInput */
@@ -47,7 +47,7 @@ export async function assessDeep(input, baseline, services = { retrieve, analyze
 }
 
 /** @param {Buffer} buffer @param {string} mimeType @returns {Promise<import('../types/scan.js').ScanResult>} */
-export async function assessImage(buffer, mimeType, { deep = false } = {}) {
+export async function assessImage(buffer, mimeType, { deep = false, loadRules = listTextRules } = {}) {
   const image = await readImage(buffer, mimeType);
   const imageBase64 = deep ? buffer.toString("base64") : undefined;
 
@@ -56,7 +56,7 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
     /** @type {ScanResult} */
     const baseline = {
       risk: "yellow",
-      signals: describeQr(qr),
+      signals: await describeQr(qr),
       action: "Hãy xác minh người gửi và thông tin thanh toán qua kênh chính thức.",
     };
     return deep ? assessDeep({ imageBase64, qr: { payload: qr } }, baseline) : baseline;
@@ -72,7 +72,7 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
     };
     return deep ? assessDeep({ imageBase64 }, baseline) : baseline;
   }
-  const result = assess(text);
+  const result = await assess(text, loadRules);
   /** @type {ScanResult} */
   const baseline = {
     risk: result.risk === "red" ? "red" : "yellow",
@@ -82,7 +82,7 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
   return deep ? assessDeep({ imageBase64, ocrText: text }, baseline) : baseline;
 }
 
-const analysisServices = { analyzeUrl, readText, decodeVietQr, retrieve, analyzeWithAi, checkBlacklist };
+const analysisServices = { analyzeUrl, readText, decodeVietQr, retrieve, analyzeWithAi, checkBlacklist, listScenarios, listTextRules };
 /** @typedef {import('../types/analysis.js').Coverage} Coverage */
 /** @typedef {import('../types/analysis.js').Reason} Reason */
 /** @typedef {import('../types/analysis.js').BlacklistHit} BlacklistHit */
@@ -156,15 +156,16 @@ export async function runAnalysis(input, deps = {}) {
       const url = httpUrl(candidate);
       if (!url || checkedUrls.has(url.href) || checkedUrls.size >= 3) return [];
       checkedUrls.add(url.href);
-      return [observe("url", () => services.analyzeUrl(url.href), 3500)];
+      return [observe("url", () => services.analyzeUrl(url.href, { blacklistDomains: [] }), 3500)];
     }));
     for (const report of reports) if (report) urlReports.push(report);
   }
 
-  const [, ocrResult, qrReport] = await Promise.all([
+  const [, ocrResult, qrReport, scenarios] = await Promise.all([
     checkUrls([suppliedUrl, ...extractUrls(input.text ?? "")]),
     image && observe("ocr", () => services.readText(image), 8000),
     image && observe("qr", () => services.decodeVietQr(image), 4000),
+    deadline(() => services.listScenarios(), 2500).catch(() => []),
   ]);
   const ocrText = ocrResult?.trim() ?? "";
   const query = [text, ocrText, qrReport?.qrUrl].filter(Boolean).join("\n").slice(0, 8000);
@@ -177,7 +178,7 @@ export async function runAnalysis(input, deps = {}) {
     qr: qrReport?.found ? {
       url: qrReport.qrUrl, bank: qrReport.bank, account: qrReport.account, amount: qrReport.amount,
     } : null,
-    docs,
+    docs, scenarios,
   }), 15500);
 
   await checkUrls([qrReport?.qrUrl ?? undefined, ...extractUrls(ocrText), ...(aiReport?.extracted?.urls ?? [])]);
@@ -202,7 +203,7 @@ export async function runAnalysis(input, deps = {}) {
 
   /** @type {Reason[]} */
   const localReasons = [];
-  const local = assess([input.text, ocrText].filter(Boolean).join("\n"));
+  const local = await assess([input.text, ocrText].filter(Boolean).join("\n"), services.listTextRules);
   local.signals.forEach((message, index) => localReasons.push({
     code: `TEXT_RULE_${index + 1}`,
     severity: local.risk === "red" ? "critical" : "warning",
@@ -223,7 +224,7 @@ export async function runAnalysis(input, deps = {}) {
     })),
   ] : [];
   const scored = score({
-    source, coverage, aiReport, blacklistHits,
+    source, coverage, aiReport, scenarios, blacklistHits,
     urlReports: [...urlReports, { reasons: localReasons }],
     qrReport: { reasons: qrReasons },
   });

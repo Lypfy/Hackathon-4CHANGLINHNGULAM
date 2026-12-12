@@ -1,10 +1,7 @@
 // @ts-check
 import { isIP } from "node:net";
 import { parse } from "tldts";
-import brands from "../../data/brands.json" with { type: "json" };
-import blacklist from "../../data/blacklist.json" with { type: "json" };
-
-const defaultBlacklistDomains = blacklist.filter(entry => entry.type === "domain").map(entry => entry.value);
+import { checkBlacklist, listBrands } from "./db.js";
 
 const shorteners = ["bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rebrand.ly", "is.gd", "t.ly", "shorturl.at", "s.id"];
 const riskyTlds = new Set(["top", "xyz", "click", "zip", "mov", "work", "sbs", "cfd", "icu"]);
@@ -14,7 +11,7 @@ const dayMs = 86400000;
 /** @typedef {import("../types/analysis.js").Reason} Reason */
 /** @typedef {{ url: string, domain: string | null, ageDays: number | null, reasons: Reason[] }} UrlReport */
 /** @typedef {{ events?: { eventAction: string, eventDate: string }[] }} RdapRecord */
-/** @typedef {{ brands?: typeof brands, blacklistDomains?: Iterable<string>, rdapFetcher?: (domain: string, signal: AbortSignal) => Promise<RdapRecord | null> }} UrlContext */
+/** @typedef {{ brands?: Array<{name:string, officialDomains:string[], keywords:string[]}>, blacklistDomains?: Iterable<string>, rdapFetcher?: (domain: string, signal: AbortSignal) => Promise<RdapRecord | null> }} UrlContext */
 
 /** @param {string} hostname @param {string} domain */
 function matchesDomain(hostname, domain) {
@@ -93,25 +90,30 @@ export async function analyzeUrl(rawUrl, ctx = {}) {
   const shortener = shorteners.some(name => matchesDomain(hostname, name));
   const tld = publicSuffix?.split(".").at(-1);
   const riskyTld = tld !== undefined && riskyTlds.has(tld);
-  const ageDays = domain && isIcann && !ip && !shortener
-    ? await getAgeDays(domain, ctx.rdapFetcher ?? fetchRdap) : null;
+  const [ageDays, brandList, blockedDomains] = await Promise.all([
+    domain && isIcann && !ip && !shortener ? getAgeDays(domain, ctx.rdapFetcher ?? fetchRdap) : null,
+    ctx.brands ?? listBrands().catch(() => null),
+    ctx.blacklistDomains ?? checkBlacklist({ domains: [hostname] }).then(rows => rows.map(row => row.value)).catch(() => null),
+  ]);
   const young = ageDays !== null && ageDays < 30;
   const tokens = hostname.split(/[.-]/);
   const sensitive = tokens.some(token => sensitiveTokens.has(token));
-  const brandList = ctx.brands ?? brands;
-  const official = brandList.find(brand => brand.officialDomains.some(name => matchesDomain(hostname, name)));
-  const impersonated = official ? undefined : brandList.find(brand => brand.keywords.some(keyword => {
+
+  const official = brandList?.find(brand => brand.officialDomains.some(name => matchesDomain(hostname, name)));
+  const impersonated = official ? undefined : brandList?.find(brand => brand.keywords.some(keyword => {
     if (keyword.length < 4) return tokens.includes(keyword) && (young || riskyTld || sensitive);
     return hostname.includes(keyword);
   }));
   const typo = official || !domainWithoutSuffix || domainWithoutSuffix.length < 5 ? undefined
-    : brandList.find(brand => brand.keywords.some(keyword => keyword.length >= 5 && withinTwoEdits(domainWithoutSuffix, keyword)));
+    : brandList?.find(brand => brand.keywords.some(keyword => keyword.length >= 5 && withinTwoEdits(domainWithoutSuffix, keyword)));
 
   /** @type {Reason[]} */
   const reasons = [];
   /** @param {string} code @param {Reason["severity"]} severity @param {string} message */
   const add = (code, severity, message) => reasons.push({ code, severity, message, evidence: hostname });
-  if ([...(ctx.blacklistDomains ?? defaultBlacklistDomains)].some(name =>
+  if (!brandList?.length) add("BRANDS_UNAVAILABLE", "warning", "Chưa có danh mục thương hiệu để đối chiếu.");
+  if (!blockedDomains) add("BLACKLIST_UNAVAILABLE", "warning", "Chưa tra được danh sách chặn.");
+  if ([...(blockedDomains ?? [])].some(name =>
     matchesDomain(hostname, name.trim().toLowerCase().replace(/\.$/, "")))) {
     add("URL_BLACKLIST", "critical", "Tên miền có trong danh sách chặn.");
   }

@@ -8,7 +8,9 @@ import { analyzeUrl } from "../src/services/urlAnalyzer.js";
 import { getRequestMeta } from "../src/utils/requestCache.js";
 
 const offlineDeps = {
-  analyzeUrl: raw => analyzeUrl(raw, { rdapFetcher: async () => null }),
+  listScenarios: async () => [],
+  listTextRules: async () => JSON.parse(await readFile(new URL("../data/text_rules.json", import.meta.url), "utf8")),
+  analyzeUrl: raw => analyzeUrl(raw, { brands: [], blacklistDomains: ["blocked-scam.invalid"], rdapFetcher: async () => null }),
   retrieve: async () => [],
   analyzeWithAi: async () => ({ level: "GREEN", confidence: 0.9, usedDocIds: [], extracted: {}, isReceipt: false }),
   checkBlacklist: async () => [],

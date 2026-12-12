@@ -1,22 +1,29 @@
+import { listTextRules } from "./db.js";
 // @ts-check
-import scenarios from "../../data/scenarios.json" with { type: "json" };
 
 /** @typedef {import("../types/analysis.js").Reason} Reason */
 /** @typedef {import("../types/analysis.js").Level} Level */
 
-/** @type {Array<[string[], string]>} */
-const rules = [
-  [["otp", "mật khẩu"], "Có nhắc tới mã OTP hoặc mật khẩu."],
-  [["chuyển tiền", "chuyển khoản", "đặt cọc"], "Có yêu cầu liên quan đến chuyển tiền."],
-  [["gấp", "ngay lập tức", "trong 5 phút"], "Nội dung có dấu hiệu thúc giục."],
-];
-
-/** @param {string} text @returns {import('../types/scan.js').ScanResult} */
-export function assess(text) {
+/** @param {string} text
+ * @param {typeof listTextRules} [loadRules]
+ * @returns {Promise<import('../types/scan.js').ScanResult>}
+ */
+export async function assess(text, loadRules = listTextRules) {
+  let rules;
+  try {
+    rules = await loadRules();
+    if (!rules.length) throw new Error("No active text rules");
+  } catch {
+    return {
+      risk: "yellow",
+      signals: ["Chưa đọc được luật quét văn bản từ cơ sở dữ liệu."],
+      action: "Hãy xác minh nội dung qua kênh chính thức.",
+    };
+  }
   const normalized = text.toLowerCase().normalize("NFC");
   const signals = rules
-    .filter(([phrases]) => phrases.some(phrase => normalized.includes(phrase)))
-    .map(([, reason]) => reason);
+    .filter(({ phrases }) => phrases.some(phrase => normalized.includes(phrase.toLowerCase().normalize("NFC"))))
+    .map(({ message }) => message);
 
   if (signals.length >= 2) {
     return {
@@ -88,7 +95,7 @@ function uniqueReasons(reasons) {
  * @param {import("../types/analysis.js").ScoreInput} input
  * @returns {import("../types/analysis.js").ScoreResult}
  */
-export function score({ urlReports = [], qrReport, aiReport, blacklistHits = [], coverage = {}, source }) {
+export function score({ urlReports = [], qrReport, aiReport, scenarios = [], blacklistHits = [], coverage = {}, source }) {
   const verdict = aiReport?.level ?? aiReport?.risk?.toUpperCase();
   const aiAvailable = coverage.ai === "ok" && (verdict === "RED" || verdict === "YELLOW" || verdict === "GREEN");
   const confidence = aiReport?.confidence;
@@ -113,6 +120,9 @@ export function score({ urlReports = [], qrReport, aiReport, blacklistHits = [],
   if (coverage.url === "error") {
     signals.push({ code: "URL_UNAVAILABLE", severity: "warning", message: "Chưa hoàn tất kiểm tra đường link." });
   }
+  if (coverage.blacklist === "error") {
+    signals.push({ code: "BLACKLIST_UNAVAILABLE", severity: "warning", message: "Chưa tra được danh sách chặn." });
+  }
   if (coverage.qr === "error") {
     signals.push({ code: "QR_UNAVAILABLE", severity: "warning", message: "Chưa hoàn tất kiểm tra mã QR." });
   }
@@ -130,7 +140,7 @@ export function score({ urlReports = [], qrReport, aiReport, blacklistHits = [],
   }
 
   const { headline, action } = messages[level];
-  const scenario = aiAvailable && scenarios.find(item => item.id === aiReport?.scenarioId);
+  const scenario = aiAvailable && scenarios.find(row => row.id === aiReport?.scenarioId);
   return {
     level,
     headline,

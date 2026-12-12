@@ -12,7 +12,7 @@ let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp().listen(0, "127.0.0.1");
+  server = createApp({ listTextRules: async () => JSON.parse(await readFile(new URL("../data/text_rules.json", import.meta.url), "utf8")) }).listen(0, "127.0.0.1");
   await once(server, "listening");
 
   const address = server.address();
@@ -128,12 +128,12 @@ test("rejects broken and unsupported images", async () => {
   await unsupported.json();
 });
 
-test("VietQR rejects a broken checksum and masks the account for a valid code", () => {
+test("VietQR rejects a broken checksum and masks the account for a valid code", async () => {
   const payload = "00020138560010A0000007270126000697043601121234567890120208QRIBFTTA53037045405100005802VN6304";
-  assert.match(describeQr(payload + "0000")[0], /CRC không hợp lệ/);
+  assert.match((await describeQr(payload + "0000"))[0], /CRC không hợp lệ/);
 
   // CRC-16/CCITT-FALSE for this synthetic payload.
-  const signals = describeQr(payload + "3258");
+  const signals = await describeQr(payload + "3258", { banks: {} });
   assert.ok(signals.some(signal => signal.includes("kết thúc bằng 9012")));
   assert.ok(signals.every(signal => !signal.includes("123456789012")));
 });

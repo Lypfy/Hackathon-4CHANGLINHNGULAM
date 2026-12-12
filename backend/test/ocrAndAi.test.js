@@ -11,7 +11,8 @@ import { assessDeep } from '../src/services/orchestrator.js';
 const sampleRoot = new URL('../../samples/', import.meta.url);
 const readJson = async url => JSON.parse(await readFile(url, 'utf8'));
 const samples = await readJson(new URL('expected.json', sampleRoot));
-const scenarioIds = new Set((await readJson(new URL('../data/scenarios.json', import.meta.url))).map(row => row.id));
+const scenarios = await readJson(new URL('../data/scenarios.json', import.meta.url));
+const scenarioIds = new Set(scenarios.map(row => row.id));
 const articles = await readJson(new URL('../data/kb_articles.json', import.meta.url));
 
 try {
@@ -26,14 +27,14 @@ const imageFor = async row => (await readFile(new URL(row.file, sampleRoot))).to
 
 async function analyzeLive(input, t) {
   try {
-    return await analyzeWithAi(input);
+    return await analyzeWithAi({ ...input, scenarios });
   } catch (error) {
     const rateLimited = error.message.includes('(HTTP 429)');
     if (!rateLimited && !error.message.includes('(HTTP 503)')) throw error;
     const wait = rateLimited ? 60_000 : 2000;
     t.diagnostic(`Gemini returned a temporary error. Retrying this sample once after ${wait / 1000}s.`);
     await delay(wait, undefined, { signal: t.signal });
-    return analyzeWithAi(input);
+    return analyzeWithAi({ ...input, scenarios });
   }
 }
 
