@@ -88,10 +88,12 @@ data class AlertHistoryItem(
     val blockedLocal: Boolean = false,
 )
 
+const val DEFAULT_SERVER_URL = "https://antiscam-backend-blb9.onrender.com"
+
 data class AppSettings(
     val onboarded: Boolean = false,
     val role: AppRole = AppRole.ELDER,
-    val serverUrl: String = "http://10.0.2.2:8000",
+    val serverUrl: String = DEFAULT_SERVER_URL,
     val apiKey: String = "dev-local-key",
     val guardianName: String = "Con",
     val guardianPhone: String = "",

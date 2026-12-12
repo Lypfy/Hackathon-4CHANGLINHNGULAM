@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.antiscam.model.AlertHistoryItem
 import com.example.antiscam.model.AppRole
 import com.example.antiscam.model.AppSettings
+import com.example.antiscam.model.DEFAULT_SERVER_URL
 import com.example.antiscam.model.RiskLevel
 import com.example.antiscam.model.ThemePreference
 import org.json.JSONArray
@@ -23,10 +24,16 @@ class LocalStore(context: Context) {
             code = Random.nextInt(100000, 999999).toString()
             prefs.edit().putString("family_code", code).apply()
         }
+        val savedServerUrl = prefs.getString("server_url", null)?.trim().orEmpty()
+        val resolvedServerUrl = if (savedServerUrl.isBlank() || savedServerUrl == "http://10.0.2.2:8000") {
+            DEFAULT_SERVER_URL
+        } else {
+            savedServerUrl
+        }
         return AppSettings(
             onboarded = prefs.getBoolean("onboarded", false),
             role = role,
-            serverUrl = prefs.getString("server_url", "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000",
+            serverUrl = resolvedServerUrl,
             apiKey = prefs.getString("api_key", "dev-local-key") ?: "dev-local-key",
             guardianName = prefs.getString("guardian_name", "Con") ?: "Con",
             guardianPhone = prefs.getString("guardian_phone", "").orEmpty(),

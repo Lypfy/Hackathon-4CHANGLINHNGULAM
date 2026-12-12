@@ -13,8 +13,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 object ImageUtils {
-    private const val MAX_DIMENSION = 1600
-    private const val MAX_BYTES = 4 * 1024 * 1024
+    private const val MAX_DIMENSION = 1280
+    private const val MAX_BYTES = 3 * 1024 * 1024
 
     suspend fun uriToDataUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -77,6 +77,23 @@ object ImageUtils {
         }
         val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         return "data:image/jpeg;base64,$b64"
+    }
+
+    fun decodeDataUriForPreview(dataUri: String?, maxSidePx: Int = 720): Bitmap? {
+        if (dataUri.isNullOrBlank()) return null
+        return runCatching {
+            val b64 = dataUri.substringAfter("base64,", dataUri)
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxSide = max(bounds.outWidth, bounds.outHeight)
+            var sampleSize = 1
+            while (maxSide / sampleSize > maxSidePx * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        }.getOrNull()
     }
 
     private fun downscaleIfNeeded(bitmap: Bitmap): Bitmap {

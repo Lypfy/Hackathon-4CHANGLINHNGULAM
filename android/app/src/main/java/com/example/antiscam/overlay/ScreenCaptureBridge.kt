@@ -16,6 +16,12 @@ object ScreenCaptureBridge {
     private val _historyVersion = MutableStateFlow(0)
     val historyVersion: StateFlow<Int> = _historyVersion.asStateFlow()
 
+    private val _notifListenerConnected = MutableStateFlow(false)
+    val notifListenerConnected: StateFlow<Boolean> = _notifListenerConnected.asStateFlow()
+
+    private val _lastNotifStatus = MutableStateFlow<String?>(null)
+    val lastNotifStatus: StateFlow<String?> = _lastNotifStatus.asStateFlow()
+
     @Volatile
     var permissionResultCode: Int = 0
 
@@ -36,5 +42,13 @@ object ScreenCaptureBridge {
 
     fun notifyHistoryChanged() {
         _historyVersion.value += 1
+    }
+
+    fun setNotifListenerConnected(connected: Boolean) {
+        _notifListenerConnected.value = connected
+    }
+
+    fun updateLastNotifStatus(summary: String) {
+        _lastNotifStatus.value = summary
     }
 }

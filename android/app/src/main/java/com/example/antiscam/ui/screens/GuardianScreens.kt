@@ -1,10 +1,15 @@
 package com.example.antiscam.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -77,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.example.antiscam.model.AlertHistoryItem
 import com.example.antiscam.model.AppRole
 import com.example.antiscam.model.AppSettings
+import com.example.antiscam.model.DEFAULT_SERVER_URL
 import com.example.antiscam.model.RiskLevel
 import com.example.antiscam.model.ThemePreference
 import com.example.antiscam.ui.components.ConfirmWarningModal
@@ -112,35 +120,38 @@ fun GuardianHomeScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (selectedTab == 0) "Kiểm tra nhanh" else "Lịch sử cảnh báo",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                actions = {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Cài đặt",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(26.dp),
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = if (selectedTab == 0) "Kiểm tra nhanh" else "Lịch sử cảnh báo",
+                            style = MaterialTheme.typography.titleLarge,
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
-                    actionIconContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Cài đặt",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            }
         },
         bottomBar = {
             val navColors = NavigationBarItemDefaults.colors(
@@ -168,32 +179,46 @@ fun GuardianHomeScreen(
             }
         },
     ) { innerPadding ->
-        if (selectedTab == 0) {
-            Column(modifier = Modifier.padding(innerPadding)) {
-                CheckInputScreen(
-                    mode = CheckInputMode.ALL,
-                    textValue = checkText,
-                    imageDataUri = checkImageDataUri,
-                    isAnalyzing = isAnalyzing,
-                    isListeningVoice = isListeningVoice,
-                    isTranscribingVoice = isTranscribingVoice,
-                    errorMessage = checkError,
-                    showTopBackButton = false,
-                    onBack = {},
-                    onTextChange = onTextChange,
-                    onOpenImageCapture = onOpenImageCapture,
-                    onPickGallery = onPickGallery,
-                    onStartVoiceInput = onStartVoiceInput,
-                    onClearImage = onClearImage,
-                    onAnalyze = onAnalyze,
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    slideInHorizontally(tween(220)) { it } togetherWith
+                        slideOutHorizontally(tween(220)) { -it }
+                } else {
+                    slideInHorizontally(tween(220)) { -it } togetherWith
+                        slideOutHorizontally(tween(220)) { it }
+                }
+            },
+            label = "guardian_tab",
+        ) { tab ->
+            if (tab == 0) {
+                Column(modifier = Modifier.padding(innerPadding)) {
+                    CheckInputScreen(
+                        mode = CheckInputMode.ALL,
+                        textValue = checkText,
+                        imageDataUri = checkImageDataUri,
+                        isAnalyzing = isAnalyzing,
+                        isListeningVoice = isListeningVoice,
+                        isTranscribingVoice = isTranscribingVoice,
+                        errorMessage = checkError,
+                        showTopBackButton = false,
+                        onBack = {},
+                        onTextChange = onTextChange,
+                        onOpenImageCapture = onOpenImageCapture,
+                        onPickGallery = onPickGallery,
+                        onStartVoiceInput = onStartVoiceInput,
+                        onClearImage = onClearImage,
+                        onAnalyze = onAnalyze,
+                    )
+                }
+            } else {
+                GuardianHistoryTab(
+                    history = history,
+                    onDeleteHistory = onDeleteHistory,
+                    modifier = Modifier.padding(innerPadding),
                 )
             }
-        } else {
-            GuardianHistoryTab(
-                history = history,
-                onDeleteHistory = onDeleteHistory,
-                modifier = Modifier.padding(innerPadding),
-            )
         }
     }
 }
@@ -314,12 +339,16 @@ fun SettingsScreen(
     serverOk: Boolean?,
     bubbleRunning: Boolean,
     notifListenerGranted: Boolean,
+    notifListenerConnected: Boolean = false,
+    lastNotifStatus: String? = null,
     onBack: () -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
     onToggleBubble: (Boolean) -> Unit,
     onOpenNotifListenerSettings: () -> Unit,
+    onOpenAppInfoSettings: () -> Unit = {},
     onRegenerateFamilyCode: () -> Unit,
     onTestConnection: (AppSettings) -> Unit,
+    onReopenOnboarding: () -> Unit = {},
 ) {
     var showSwitchRoleConfirm by remember { mutableStateOf(false) }
     val targetRole = if (settings.role == AppRole.ELDER) AppRole.GUARDIAN else AppRole.ELDER
@@ -385,12 +414,16 @@ fun SettingsScreen(
             serverOk = serverOk,
             bubbleRunning = bubbleRunning,
             notifListenerGranted = notifListenerGranted,
+            notifListenerConnected = notifListenerConnected,
+            lastNotifStatus = lastNotifStatus,
             showFamilyCodeCard = settings.role == AppRole.GUARDIAN,
             onSaveSettings = onSaveSettings,
             onToggleBubble = onToggleBubble,
             onOpenNotifListenerSettings = onOpenNotifListenerSettings,
+            onOpenAppInfoSettings = onOpenAppInfoSettings,
             onRegenerateFamilyCode = onRegenerateFamilyCode,
             onTestConnection = onTestConnection,
+            onReopenOnboarding = onReopenOnboarding,
             modifier = Modifier.padding(innerPadding),
         )
     }
@@ -403,12 +436,16 @@ private fun SettingsEditorContent(
     serverOk: Boolean?,
     bubbleRunning: Boolean,
     notifListenerGranted: Boolean,
+    notifListenerConnected: Boolean,
+    lastNotifStatus: String?,
     showFamilyCodeCard: Boolean,
     onSaveSettings: (AppSettings) -> Unit,
     onToggleBubble: (Boolean) -> Unit,
     onOpenNotifListenerSettings: () -> Unit,
+    onOpenAppInfoSettings: () -> Unit,
     onRegenerateFamilyCode: () -> Unit,
     onTestConnection: (AppSettings) -> Unit,
+    onReopenOnboarding: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedSettingsTab by remember { mutableIntStateOf(0) }
@@ -427,7 +464,7 @@ private fun SettingsEditorContent(
 
     val buildDraft: (AppRole) -> AppSettings = { role ->
         settings.copy(
-            serverUrl = serverUrl,
+            serverUrl = serverUrl.trim().ifBlank { DEFAULT_SERVER_URL },
             apiKey = apiKey,
             guardianName = guardianName,
             guardianPhone = guardianPhone,
@@ -475,7 +512,21 @@ private fun SettingsEditorContent(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (selectedSettingsTab == 0) {
+                AnimatedContent(
+                    targetState = selectedSettingsTab,
+                    transitionSpec = {
+                        if (targetState > initialState) {
+                            slideInHorizontally(tween(220)) { it } togetherWith
+                                slideOutHorizontally(tween(220)) { -it }
+                        } else {
+                            slideInHorizontally(tween(220)) { -it } togetherWith
+                                slideOutHorizontally(tween(220)) { it }
+                        }
+                    },
+                    label = "settings_tab",
+                ) { settingsTab ->
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (settingsTab == 0) {
                     if (showFamilyCodeCard) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -516,9 +567,9 @@ private fun SettingsEditorContent(
                         label = {
                             Text(
                                 if (settings.role == AppRole.ELDER) {
-                                    "Tên người thân gọi nhanh"
+                                    "Tên người thân"
                                 } else {
-                                    "Tên thiết bị Người thân (vd: Con trai)"
+                                    "Tên người thân (vd: Con trai)"
                                 },
                             )
                         },
@@ -547,22 +598,15 @@ private fun SettingsEditorContent(
                     OutlinedTextField(
                         value = smsRecipients,
                         onValueChange = { smsRecipients = it },
-                        label = { Text("SĐT nhận SMS cảnh báo (tối đa 3 số, cách nhau dấu phẩy)") },
+                        label = { Text("SĐT nhận cảnh báo (tối đa 3 số, cách nhau dấu phẩy)") },
                         placeholder = { Text("Ví dụ: 0912345678, 0987654321") },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = "Khi nhập số và Lưu, app sẽ đồng bộ lên máy chủ thay cho biến .env.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (settings.role == AppRole.ELDER && guardianPhone.isNotBlank()) {
+                    if (settings.role == AppRole.ELDER && guardianPhone.isNotBlank()) {
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             TextButton(
                                 onClick = {
                                     val existing = smsRecipients.split(",", ";").map { it.trim() }.filter { it.isNotBlank() }
@@ -604,7 +648,11 @@ private fun SettingsEditorContent(
                         )
                     }
 
-                    AnimatedVisibility(visible = advancedExpanded) {
+                    AnimatedVisibility(
+                        visible = advancedExpanded,
+                        enter = expandVertically(tween(220)) + slideInVertically(tween(220)) { -it / 4 },
+                        exit = shrinkVertically(tween(200)) + slideOutVertically(tween(200)) { -it / 4 },
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -646,6 +694,38 @@ private fun SettingsEditorContent(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+
+                            OutlinedButton(
+                                onClick = onOpenAppInfoSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AdminPanelSettings,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("Quyền hạn & cài đặt ứng dụng", maxLines = 1, softWrap = false)
+                            }
+
+                            OutlinedButton(
+                                onClick = onReopenOnboarding,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("Quay lại thiết lập ban đầu", maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 } else {
@@ -662,7 +742,7 @@ private fun SettingsEditorContent(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsToggleRow(
                             title = "Theo dõi thông báo",
-                            subtitle = "Lọc nhanh từ khóa, đường link và số tài khoản trong thông báo Zalo & SMS mới.",
+                            subtitle = "Lọc nhanh tin nhắn Zalo, Messenger, Telegram & SMS mới để phát hiện dấu hiệu lừa đảo.",
                             checked = notificationWatchEnabled,
                             onCheckedChange = { enabled ->
                                 notificationWatchEnabled = enabled
@@ -678,14 +758,40 @@ private fun SettingsEditorContent(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             StatusPill(
-                                text = if (notifListenerGranted) "Quyền đọc thông báo: Đã cấp" else "Quyền đọc thông báo: Chưa cấp",
-                                isOk = if (notifListenerGranted) true else null,
+                                text = when {
+                                    !notifListenerGranted -> "Quyền đọc thông báo: Chưa cấp"
+                                    notifListenerConnected -> "Đang hoạt động & theo dõi thông báo"
+                                    else -> "Đã cấp quyền · Chờ kết nối lại"
+                                },
+                                isOk = when {
+                                    !notifListenerGranted -> null
+                                    notifListenerConnected -> true
+                                    else -> null
+                                },
+                                modifier = Modifier.weight(1f),
                             )
-                            if (!notifListenerGranted) {
+                            if (!notifListenerGranted || !notifListenerConnected) {
                                 TextButton(onClick = onOpenNotifListenerSettings) {
-                                    Text("Cấp quyền", maxLines = 1, softWrap = false)
+                                    Text(
+                                        text = if (!notifListenerGranted) "Cấp quyền" else "Kiểm tra",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
+                        }
+                        if (!notifListenerGranted) {
+                            Text(
+                                text = "Mẹo Android 13+: Nếu công tắc bị mờ xám, hãy mở Nâng cao → Quyền hạn & cài đặt ứng dụng → dấu 3 chấm góc phải → Cho phép cài đặt bị hạn chế.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (!lastNotifStatus.isNullOrBlank()) {
+                            Text(
+                                text = lastNotifStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 
@@ -756,6 +862,8 @@ private fun SettingsEditorContent(
                         }
                     }
                 }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(88.dp))
             }
@@ -763,8 +871,8 @@ private fun SettingsEditorContent(
 
         AnimatedVisibility(
             visible = hasUnsavedChanges,
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
+            enter = slideInVertically(tween(200)) { it },
+            exit = slideOutVertically(tween(180)) { it },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
@@ -881,7 +989,7 @@ private fun GuardianPreview() {
                     requestId = "1",
                     createdAtMs = System.currentTimeMillis(),
                     level = RiskLevel.RED,
-                    headline = "Nguy hiểm – đừng làm theo",
+                    headline = "Nguy hiểm, không được làm theo",
                     scenarioName = "Giả mạo công an",
                     primaryReason = "Có nhắc tới mã OTP và yêu cầu chuyển tiền.",
                     adviceSummary = "Dừng thao tác ngay.",

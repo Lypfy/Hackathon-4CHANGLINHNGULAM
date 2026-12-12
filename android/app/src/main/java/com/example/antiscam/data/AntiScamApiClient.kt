@@ -20,11 +20,16 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class AntiScamApiClient {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    companion object {
+        private val sharedClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val client: OkHttpClient
+        get() = sharedClient
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 

@@ -3,13 +3,11 @@ package com.example.antiscam
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaRecorder
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -18,7 +16,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,7 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -37,6 +49,7 @@ import com.example.antiscam.model.AlertHistoryItem
 import com.example.antiscam.model.AnalysisResult
 import com.example.antiscam.model.AppRole
 import com.example.antiscam.model.AppSettings
+import com.example.antiscam.model.DEFAULT_SERVER_URL
 import com.example.antiscam.model.RiskLevel
 import com.example.antiscam.model.SmsAlertResult
 import com.example.antiscam.model.ThemePreference
@@ -55,12 +68,12 @@ import com.example.antiscam.ui.screens.SettingsScreen
 import com.example.antiscam.ui.theme.AntiScamTheme
 import com.example.antiscam.util.ImageUtils
 import com.example.antiscam.util.TtsHelper
+import com.example.antiscam.util.VoiceRecorderHelper
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 
 private enum class ElderRoute {
@@ -70,12 +83,20 @@ private enum class ElderRoute {
     SETTINGS,
 }
 
+private enum class AppUiStage {
+    ONBOARDING,
+    GUARDIAN_HOME,
+    ELDER_HOME,
+    ELDER_CHECK,
+    ELDER_RESULT,
+    SETTINGS,
+}
+
 class MainActivity : ComponentActivity() {
     private lateinit var store: LocalStore
     private lateinit var tts: TtsHelper
     private val apiClient = AntiScamApiClient()
-    private var activeMediaRecorder: MediaRecorder? = null
-    private var recordingFile: File? = null
+    private val voiceRecorder = VoiceRecorderHelper()
 
     private val sharedTextState = mutableStateOf<String?>(null)
     private val sharedImageDataUriState = mutableStateOf<String?>(null)
@@ -98,21 +119,23 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var settings by remember { mutableStateOf(store.loadSettings()) }
+            var isOnboardingIntroVisible by remember(settings.onboarded) { mutableStateOf(!settings.onboarded) }
             val systemDark = isSystemInDarkTheme()
             val useDark = when (settings.themePreference) {
                 ThemePreference.LIGHT -> false
                 ThemePreference.DARK -> true
                 ThemePreference.SYSTEM -> systemDark
             }
-            LaunchedEffect(useDark) {
+            val darkBars = useDark || isOnboardingIntroVisible
+            LaunchedEffect(darkBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (useDark) {
-                        SystemBarStyle.dark(android.graphics.Color.parseColor("#0B1120"))
+                    statusBarStyle = if (darkBars) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
                     },
-                    navigationBarStyle = if (useDark) {
-                        SystemBarStyle.dark(android.graphics.Color.parseColor("#0B1120"))
+                    navigationBarStyle = if (darkBars) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
                     },
@@ -146,9 +169,21 @@ class MainActivity : ComponentActivity() {
                 val bubbleRunning by ScreenCaptureBridge.bubbleRunning.collectAsState()
                 val latestBubbleResult by ScreenCaptureBridge.latestBubbleResult.collectAsState()
                 val historyVersion by ScreenCaptureBridge.historyVersion.collectAsState()
+                val notifListenerConnected by ScreenCaptureBridge.notifListenerConnected.collectAsState()
+                val lastNotifStatus by ScreenCaptureBridge.lastNotifStatus.collectAsState()
+                val animationsEnabled = remember {
+                    runCatching {
+                        Settings.Global.getFloat(
+                            contentResolver,
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f,
+                        ) > 0f
+                    }.getOrDefault(true)
+                }
+                val latestSettings by rememberUpdatedState(settings)
 
                 LaunchedEffect(historyVersion) {
-                    history = store.loadHistory()
+                    history = withContext(Dispatchers.IO) { store.loadHistory() }
                 }
 
                 BackHandler(
@@ -354,47 +389,36 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val stopAndTranscribeRecording: () -> Unit = {
-                    val recorder = activeMediaRecorder
-                    val outFile = recordingFile
-                    activeMediaRecorder = null
-                    isListeningVoice = false
-
-                    val stopOk = runCatching {
-                        recorder?.stop()
-                    }.isSuccess
-                    runCatching { recorder?.release() }
-
-                    if (!stopOk || outFile == null || !outFile.exists() || outFile.length() < 1200L) {
-                        runCatching { outFile?.delete() }
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Đoạn ghi âm quá ngắn hoặc chưa thu được tiếng, hãy giữ lâu hơn một chút nhé.",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    } else {
+                    if (isListeningVoice) {
+                        isListeningVoice = false
                         scope.launch {
                             isTranscribingVoice = true
                             checkError = null
                             try {
-                                val audioDataUri = withContext(Dispatchers.IO) {
-                                    val bytes = outFile.readBytes()
-                                    outFile.delete()
-                                    "data:audio/mp4;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-                                }
-                                val transcribed = apiClient.transcribeAudio(
-                                    baseUrl = settings.serverUrl,
-                                    apiKey = settings.apiKey,
-                                    audioDataUri = audioDataUri,
-                                    language = "vi",
-                                )
-                                if (transcribed.isNotBlank()) {
-                                    checkText = transcribed
-                                } else {
+                                val recorded = voiceRecorder.stopAndBuildWav()
+                                val wavUri = recorded.wavDataUri
+                                if (wavUri == null) {
                                     Toast.makeText(
                                         this@MainActivity,
-                                        "Không nghe thấy lời nói rõ ràng trong đoạn ghi âm.",
-                                        Toast.LENGTH_SHORT,
+                                        recorded.errorMessage ?: "Chưa thu được âm thanh.",
+                                        Toast.LENGTH_LONG,
                                     ).show()
+                                } else {
+                                    val transcribed = apiClient.transcribeAudio(
+                                        baseUrl = settings.serverUrl,
+                                        apiKey = settings.apiKey,
+                                        audioDataUri = wavUri,
+                                        language = "vi",
+                                    )
+                                    if (transcribed.isNotBlank()) {
+                                        checkText = transcribed
+                                    } else {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Không nghe thấy lời nói rõ ràng trong đoạn ghi âm.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                 }
                             } catch (err: Exception) {
                                 Toast.makeText(
@@ -413,49 +437,20 @@ class MainActivity : ComponentActivity() {
                     if (isListeningVoice) {
                         stopAndTranscribeRecording()
                     } else if (!isTranscribingVoice) {
-                        runCatching { activeMediaRecorder?.release() }
-                        activeMediaRecorder = null
-                        val targetFile = File(cacheDir, "voice_check_${System.currentTimeMillis()}.m4a")
-                        recordingFile = targetFile
-                        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            MediaRecorder(this@MainActivity)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            MediaRecorder()
-                        }
-                        runCatching {
-                            recorder.apply {
-                                setAudioSource(MediaRecorder.AudioSource.MIC)
-                                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                                setAudioSamplingRate(16000)
-                                setAudioEncodingBitRate(32000)
-                                setMaxDuration(45_000)
-                                setOutputFile(targetFile.absolutePath)
-                                setOnInfoListener { _, what, _ ->
-                                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED && isListeningVoice) {
-                                        stopAndTranscribeRecording()
-                                    }
-                                }
-                                prepare()
-                                start()
+                        val startError = voiceRecorder.start(scope) {
+                            if (isListeningVoice) {
+                                stopAndTranscribeRecording()
                             }
-                            activeMediaRecorder = recorder
+                        }
+                        if (startError != null) {
+                            isListeningVoice = false
+                            Toast.makeText(this@MainActivity, startError, Toast.LENGTH_LONG).show()
+                        } else {
                             isListeningVoice = true
                             Toast.makeText(
                                 this@MainActivity,
                                 "Đang ghi âm, nói xong hãy bấm lại để dừng.",
                                 Toast.LENGTH_SHORT,
-                            ).show()
-                        }.onFailure { err ->
-                            runCatching { recorder.release() }
-                            runCatching { targetFile.delete() }
-                            activeMediaRecorder = null
-                            isListeningVoice = false
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Không mở được micro: ${err.message}",
-                                Toast.LENGTH_LONG,
                             ).show()
                         }
                     }
@@ -520,16 +515,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val guardianNotifLauncher = rememberLauncherForActivityResult(
+                val appNotifPermissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { }
 
-                DisposableEffect(this@MainActivity, settings) {
+                val ensureAppNotifPermission: () -> Unit = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        appNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+
+                DisposableEffect(this@MainActivity) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            notifListenerGranted = AntiScamNotificationListenerService.isPermissionGranted(this@MainActivity)
-                            if (settings.onboarded) {
-                                refreshHealth(settings)
+                            val granted = AntiScamNotificationListenerService.isPermissionGranted(this@MainActivity)
+                            notifListenerGranted = granted
+                            val current = latestSettings
+                            if (granted && current.notificationWatchEnabled) {
+                                AntiScamNotificationListenerService.ensureRebound(this@MainActivity)
+                            }
+                            if (current.onboarded) {
+                                refreshHealth(current)
                             }
                         }
                     }
@@ -537,13 +548,20 @@ class MainActivity : ComponentActivity() {
                     onDispose { this@MainActivity.lifecycle.removeObserver(observer) }
                 }
 
-                LaunchedEffect(settings.onboarded, settings.role, settings.serverUrl, settings.apiKey, settings.familyCode) {
+                LaunchedEffect(
+                    settings.onboarded,
+                    settings.role,
+                    settings.notificationWatchEnabled,
+                    settings.serverUrl,
+                    settings.apiKey,
+                    settings.familyCode,
+                ) {
                     refreshHealth(settings)
-                    if (settings.onboarded && settings.role == AppRole.GUARDIAN &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        guardianNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (settings.onboarded && (settings.role == AppRole.GUARDIAN || settings.notificationWatchEnabled)) {
+                        ensureAppNotifPermission()
+                    }
+                    if (settings.notificationWatchEnabled && notifListenerGranted) {
+                        AntiScamNotificationListenerService.ensureRebound(this@MainActivity)
                     }
                 }
 
@@ -621,6 +639,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val openNotifListenerSettings: () -> Unit = {
+                    ensureAppNotifPermission()
                     runCatching {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }.onFailure {
@@ -632,173 +651,253 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                if (showCameraScreen) {
-                    CameraCaptureScreen(
-                        onCapturedDataUri = { dataUri ->
-                            checkImageDataUri = dataUri
-                            checkError = null
-                            showCameraScreen = false
-                            if (settings.role == AppRole.ELDER) {
-                                elderCheckMode = CheckInputMode.IMAGE_QR
-                                elderRoute = ElderRoute.CHECK
-                            }
-                        },
-                        onPickFromGallery = { pickImageLauncher.launch("image/*") },
-                        onClose = { showCameraScreen = false },
-                    )
-                } else if (!settings.onboarded) {
-                    OnboardingScreen(
-                        initialServerUrl = settings.serverUrl,
-                        initialGuardianName = settings.guardianName,
-                        initialGuardianPhone = settings.guardianPhone,
-                        initialFamilyCode = settings.familyCode,
-                        onFinish = { role, sUrl, gName, gPhone, fCode ->
-                            val cleanPhone = gPhone.trim()
-                            val updated = settings.copy(
-                                onboarded = true,
-                                role = role,
-                                serverUrl = sUrl.trim().ifBlank { settings.serverUrl },
-                                guardianName = gName.trim().ifBlank { "Con" },
-                                guardianPhone = cleanPhone,
-                                familyCode = fCode.trim(),
-                                smsRecipients = settings.smsRecipients.ifBlank { cleanPhone },
-                            )
-                            saveAndSyncSettings(updated, false)
-                        },
-                    )
-                } else if (activeResult != null && elderRoute == ElderRoute.RESULT) {
-                    val currentResult = activeResult!!
-                    ResultScreen(
-                        result = currentResult,
-                        settings = settings,
-                        smsAlertResult = smsAlertResult,
-                        smsError = smsError,
-                        isSendingSms = isSendingSms,
-                        onSpeak = { tts.speak(it) },
-                        onSendAlertSms = {
-                            scope.launch {
-                                isSendingSms = true
-                                smsError = null
-                                try {
-                                    smsAlertResult = apiClient.sendAlert(
-                                        settings.serverUrl,
-                                        settings.apiKey,
-                                        currentResult.requestId,
-                                        settings.familyCode,
-                                    )
-                                } catch (err: Exception) {
-                                    smsError = err.message ?: "Chưa gửi được tin nhắn SMS."
-                                } finally {
-                                    isSendingSms = false
+                val openAppInfoSettings: () -> Unit = {
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName"),
+                            ),
+                        )
+                    }.onFailure {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Không mở được mục Cài đặt ứng dụng.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+
+                val currentStage = when {
+                    !settings.onboarded -> AppUiStage.ONBOARDING
+                    activeResult != null && elderRoute == ElderRoute.RESULT -> AppUiStage.ELDER_RESULT
+                    elderRoute == ElderRoute.SETTINGS -> AppUiStage.SETTINGS
+                    settings.role == AppRole.GUARDIAN -> AppUiStage.GUARDIAN_HOME
+                    elderRoute == ElderRoute.CHECK -> AppUiStage.ELDER_CHECK
+                    else -> AppUiStage.ELDER_HOME
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = currentStage,
+                        transitionSpec = {
+                            if (!animationsEnabled) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val goingBack =
+                                    targetState == AppUiStage.ONBOARDING ||
+                                        (
+                                            initialState == AppUiStage.SETTINGS &&
+                                                targetState != AppUiStage.ONBOARDING
+                                            ) ||
+                                        (
+                                            initialState == AppUiStage.ELDER_CHECK &&
+                                                targetState == AppUiStage.ELDER_HOME
+                                            ) ||
+                                        (
+                                            initialState == AppUiStage.ELDER_RESULT &&
+                                                targetState != AppUiStage.SETTINGS
+                                            )
+
+                                if (goingBack) {
+                                    slideInHorizontally(tween(250)) { -it } togetherWith
+                                        slideOutHorizontally(tween(250)) { it }
+                                } else {
+                                    slideInHorizontally(tween(250)) { it } togetherWith
+                                        slideOutHorizontally(tween(250)) { -it }
                                 }
                             }
                         },
-                        onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
-                        onBack = {
-                            tts.stop()
-                            elderRoute = ElderRoute.HOME
-                        },
-                    )
-                } else if (elderRoute == ElderRoute.SETTINGS) {
-                    SettingsScreen(
-                        settings = settings,
-                        serverOk = serverOk,
-                        bubbleRunning = bubbleRunning,
-                        notifListenerGranted = notifListenerGranted,
-                        onBack = { elderRoute = ElderRoute.HOME },
-                        onSaveSettings = { updated ->
-                            val isFunctionToggleOnly = updated.role == settings.role &&
-                                updated.serverUrl == settings.serverUrl &&
-                                updated.apiKey == settings.apiKey &&
-                                updated.guardianName == settings.guardianName &&
-                                updated.guardianPhone == settings.guardianPhone &&
-                                updated.familyCode == settings.familyCode &&
-                                updated.smsRecipients == settings.smsRecipients &&
-                                (
-                                    updated.themePreference != settings.themePreference ||
-                                        updated.autoPushOnRed != settings.autoPushOnRed ||
-                                        updated.autoSpeakOnRed != settings.autoSpeakOnRed ||
-                                        updated.notificationWatchEnabled != settings.notificationWatchEnabled
-                                )
-                            saveAndSyncSettings(updated, !isFunctionToggleOnly)
-                        },
-                        onToggleBubble = toggleBubble,
-                        onOpenNotifListenerSettings = openNotifListenerSettings,
-                        onRegenerateFamilyCode = {
-                            val code = store.regenerateFamilyCode()
-                            settings = settings.copy(familyCode = code)
-                        },
-                        onTestConnection = { draft ->
-                            saveAndSyncSettings(draft, false)
-                        },
-                    )
-                } else if (settings.role == AppRole.GUARDIAN) {
-                    GuardianHomeScreen(
-                        history = history,
-                        checkText = checkText,
-                        checkImageDataUri = checkImageDataUri,
-                        isAnalyzing = isAnalyzing,
-                        isListeningVoice = isListeningVoice,
-                        isTranscribingVoice = isTranscribingVoice,
-                        checkError = checkError,
-                        onTextChange = { checkText = it },
-                        onOpenImageCapture = { showCameraScreen = true },
-                        onPickGallery = { pickImageLauncher.launch("image/*") },
-                        onStartVoiceInput = launchVoiceInput,
-                        onClearImage = { checkImageDataUri = null },
-                        onAnalyze = runAnalyze,
-                        onDeleteHistory = { id ->
-                            history = store.deleteHistoryItem(id)
-                        },
-                        onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
-                    )
-                } else {
-                    when (elderRoute) {
-                        ElderRoute.HOME, ElderRoute.RESULT -> ElderHomeScreen(
-                            settings = settings,
-                            bubbleRunning = bubbleRunning,
-                            onToggleBubble = toggleBubble,
-                            onOpenCheckImage = {
-                                checkText = ""
-                                checkError = null
-                                elderCheckMode = CheckInputMode.IMAGE_QR
-                                elderRoute = ElderRoute.CHECK
-                                showCameraScreen = true
-                            },
-                            onOpenCheckText = {
-                                checkImageDataUri = null
-                                checkError = null
-                                elderCheckMode = CheckInputMode.TEXT_LINK
-                                elderRoute = ElderRoute.CHECK
-                            },
-                            onOpenCheckVoice = {
-                                checkImageDataUri = null
-                                checkError = null
-                                elderCheckMode = CheckInputMode.VOICE
-                                elderRoute = ElderRoute.CHECK
-                            },
-                            onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
-                        )
+                        label = "app_stage",
+                    ) { stage ->
+                        when (stage) {
+                            AppUiStage.ONBOARDING -> OnboardingScreen(
+                                initialServerUrl = settings.serverUrl,
+                                initialGuardianName = settings.guardianName,
+                                initialGuardianPhone = settings.guardianPhone,
+                                initialFamilyCode = settings.familyCode,
+                                onIntroVisibilityChanged = { isOnboardingIntroVisible = it },
+                                onFinish = { role, sUrl, gName, gPhone, fCode ->
+                                    val cleanPhone = gPhone.trim()
+                                    val updated = settings.copy(
+                                        onboarded = true,
+                                        role = role,
+                                        serverUrl = sUrl.trim().ifBlank { settings.serverUrl.ifBlank { DEFAULT_SERVER_URL } },
+                                        guardianName = gName.trim().ifBlank { "Con" },
+                                        guardianPhone = cleanPhone,
+                                        familyCode = fCode.trim(),
+                                        smsRecipients = settings.smsRecipients.ifBlank { cleanPhone },
+                                    )
+                                    saveAndSyncSettings(updated, false)
+                                },
+                            )
 
-                        ElderRoute.CHECK -> CheckInputScreen(
-                            mode = elderCheckMode,
-                            textValue = checkText,
-                            imageDataUri = checkImageDataUri,
-                            isAnalyzing = isAnalyzing,
-                            isListeningVoice = isListeningVoice,
-                            isTranscribingVoice = isTranscribingVoice,
-                            errorMessage = checkError,
-                            showTopBackButton = true,
-                            onBack = { elderRoute = ElderRoute.HOME },
-                            onTextChange = { checkText = it },
-                            onOpenImageCapture = { showCameraScreen = true },
-                            onPickGallery = { pickImageLauncher.launch("image/*") },
-                            onStartVoiceInput = launchVoiceInput,
-                            onClearImage = { checkImageDataUri = null },
-                            onAnalyze = runAnalyze,
-                        )
+                            AppUiStage.ELDER_RESULT -> {
+                                val currentResult = activeResult
+                                if (currentResult != null) {
+                                    ResultScreen(
+                                        result = currentResult,
+                                        settings = settings,
+                                        smsAlertResult = smsAlertResult,
+                                        smsError = smsError,
+                                        isSendingSms = isSendingSms,
+                                        onSpeak = { tts.speak(it) },
+                                        onSendAlertSms = {
+                                            scope.launch {
+                                                isSendingSms = true
+                                                smsError = null
+                                                try {
+                                                    smsAlertResult = apiClient.sendAlert(
+                                                        settings.serverUrl,
+                                                        settings.apiKey,
+                                                        currentResult.requestId,
+                                                        settings.familyCode,
+                                                    )
+                                                } catch (err: Exception) {
+                                                    smsError = err.message ?: "Chưa gửi được tin nhắn SMS."
+                                                } finally {
+                                                    isSendingSms = false
+                                                }
+                                            }
+                                        },
+                                        onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
+                                        onBack = {
+                                            tts.stop()
+                                            elderRoute = ElderRoute.HOME
+                                        },
+                                    )
+                                }
+                            }
 
-                        ElderRoute.SETTINGS -> Unit
+                            AppUiStage.SETTINGS -> SettingsScreen(
+                                settings = settings,
+                                serverOk = serverOk,
+                                bubbleRunning = bubbleRunning,
+                                notifListenerGranted = notifListenerGranted,
+                                notifListenerConnected = notifListenerConnected,
+                                lastNotifStatus = lastNotifStatus,
+                                onBack = { elderRoute = ElderRoute.HOME },
+                                onSaveSettings = { updated ->
+                                    val isFunctionToggleOnly = updated.role == settings.role &&
+                                        updated.serverUrl == settings.serverUrl &&
+                                        updated.apiKey == settings.apiKey &&
+                                        updated.guardianName == settings.guardianName &&
+                                        updated.guardianPhone == settings.guardianPhone &&
+                                        updated.familyCode == settings.familyCode &&
+                                        updated.smsRecipients == settings.smsRecipients &&
+                                        (
+                                            updated.themePreference != settings.themePreference ||
+                                                updated.autoPushOnRed != settings.autoPushOnRed ||
+                                                updated.autoSpeakOnRed != settings.autoSpeakOnRed ||
+                                                updated.notificationWatchEnabled != settings.notificationWatchEnabled
+                                        )
+                                    if (updated.notificationWatchEnabled && !settings.notificationWatchEnabled) {
+                                        ensureAppNotifPermission()
+                                    }
+                                    saveAndSyncSettings(updated, !isFunctionToggleOnly)
+                                },
+                                onToggleBubble = toggleBubble,
+                                onOpenNotifListenerSettings = openNotifListenerSettings,
+                                onOpenAppInfoSettings = openAppInfoSettings,
+                                onRegenerateFamilyCode = {
+                                    val code = store.regenerateFamilyCode()
+                                    settings = settings.copy(familyCode = code)
+                                },
+                                onTestConnection = { draft ->
+                                    saveAndSyncSettings(draft, false)
+                                },
+                                onReopenOnboarding = {
+                                    val resetOnboarding = settings.copy(onboarded = false)
+                                    settings = resetOnboarding
+                                    store.saveSettings(resetOnboarding)
+                                    elderRoute = ElderRoute.HOME
+                                },
+                            )
+
+                            AppUiStage.GUARDIAN_HOME -> GuardianHomeScreen(
+                                history = history,
+                                checkText = checkText,
+                                checkImageDataUri = checkImageDataUri,
+                                isAnalyzing = isAnalyzing,
+                                isListeningVoice = isListeningVoice,
+                                isTranscribingVoice = isTranscribingVoice,
+                                checkError = checkError,
+                                onTextChange = { checkText = it },
+                                onOpenImageCapture = { showCameraScreen = true },
+                                onPickGallery = { pickImageLauncher.launch("image/*") },
+                                onStartVoiceInput = launchVoiceInput,
+                                onClearImage = { checkImageDataUri = null },
+                                onAnalyze = runAnalyze,
+                                onDeleteHistory = { id ->
+                                    history = store.deleteHistoryItem(id)
+                                },
+                                onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
+                            )
+
+                            AppUiStage.ELDER_HOME -> ElderHomeScreen(
+                                settings = settings,
+                                bubbleRunning = bubbleRunning,
+                                onToggleBubble = toggleBubble,
+                                onOpenCheckImage = {
+                                    checkText = ""
+                                    checkError = null
+                                    elderCheckMode = CheckInputMode.IMAGE_QR
+                                    elderRoute = ElderRoute.CHECK
+                                    showCameraScreen = true
+                                },
+                                onOpenCheckText = {
+                                    checkImageDataUri = null
+                                    checkError = null
+                                    elderCheckMode = CheckInputMode.TEXT_LINK
+                                    elderRoute = ElderRoute.CHECK
+                                },
+                                onOpenCheckVoice = {
+                                    checkImageDataUri = null
+                                    checkError = null
+                                    elderCheckMode = CheckInputMode.VOICE
+                                    elderRoute = ElderRoute.CHECK
+                                },
+                                onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
+                            )
+
+                            AppUiStage.ELDER_CHECK -> CheckInputScreen(
+                                mode = elderCheckMode,
+                                textValue = checkText,
+                                imageDataUri = checkImageDataUri,
+                                isAnalyzing = isAnalyzing,
+                                isListeningVoice = isListeningVoice,
+                                isTranscribingVoice = isTranscribingVoice,
+                                errorMessage = checkError,
+                                showTopBackButton = true,
+                                onBack = { elderRoute = ElderRoute.HOME },
+                                onTextChange = { checkText = it },
+                                onOpenImageCapture = { showCameraScreen = true },
+                                onPickGallery = { pickImageLauncher.launch("image/*") },
+                                onStartVoiceInput = launchVoiceInput,
+                                onClearImage = { checkImageDataUri = null },
+                                onAnalyze = runAnalyze,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showCameraScreen,
+                        enter = if (animationsEnabled) slideInVertically(tween(250)) { it } else EnterTransition.None,
+                        exit = if (animationsEnabled) slideOutVertically(tween(230)) { it } else ExitTransition.None,
+                    ) {
+                        CameraCaptureScreen(
+                            onCapturedDataUri = { dataUri ->
+                                checkImageDataUri = dataUri
+                                checkError = null
+                                showCameraScreen = false
+                                if (settings.role == AppRole.ELDER) {
+                                    elderCheckMode = CheckInputMode.IMAGE_QR
+                                    elderRoute = ElderRoute.CHECK
+                                }
+                            },
+                            onPickFromGallery = { pickImageLauncher.launch("image/*") },
+                            onClose = { showCameraScreen = false },
+                        )
                     }
                 }
             }
@@ -837,9 +936,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        runCatching { activeMediaRecorder?.release() }
-        activeMediaRecorder = null
-        runCatching { recordingFile?.delete() }
+        voiceRecorder.stopSilently()
         tts.shutdown()
         super.onDestroy()
     }

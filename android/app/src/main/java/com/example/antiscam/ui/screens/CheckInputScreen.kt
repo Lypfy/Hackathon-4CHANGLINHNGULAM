@@ -2,9 +2,6 @@ package com.example.antiscam.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -46,10 +43,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import com.example.antiscam.ui.components.AnalysisSkeletonCard
 import com.example.antiscam.ui.theme.AntiScamTheme
 import com.example.antiscam.ui.theme.LocalRiskPalette
+import com.example.antiscam.util.ImageUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class CheckInputMode {
     ALL,
@@ -88,7 +90,11 @@ fun CheckInputScreen(
 ) {
     val context = LocalContext.current
     val riskPalette = LocalRiskPalette.current
-    val previewBitmap = remember(imageDataUri) { decodeDataUriBitmap(imageDataUri) }
+    val previewBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = imageDataUri) {
+        value = withContext(Dispatchers.Default) {
+            ImageUtils.decodeDataUriForPreview(imageDataUri)?.asImageBitmap()
+        }
+    }
 
     val screenTitle = when (mode) {
         CheckInputMode.IMAGE_QR -> "Kiểm tra ảnh & Mã QR"
@@ -235,7 +241,7 @@ fun CheckInputScreen(
 
                 CheckInputMode.ALL -> {
                     Text(
-                        text = "Dán tin nhắn, đường link hoặc chọn ảnh cần kiểm tra:",
+                        text = "Cung cấp tin nhắn, link hoặc ảnh để kiểm tra:",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -336,7 +342,7 @@ fun CheckInputScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Image(
-                            bitmap = previewBitmap.asImageBitmap(),
+                            bitmap = previewBitmap!!,
                             contentDescription = "Ảnh đã chọn",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -436,15 +442,6 @@ private fun pasteFromClipboard(context: Context, onTextChange: (String) -> Unit)
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
     if (!pasted.isNullOrEmpty()) onTextChange(pasted)
-}
-
-private fun decodeDataUriBitmap(dataUri: String?): Bitmap? {
-    if (dataUri.isNullOrBlank()) return null
-    return runCatching {
-        val b64 = dataUri.substringAfter("base64,", dataUri)
-        val bytes = Base64.decode(b64, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-    }.getOrNull()
 }
 
 @Preview(showBackground = true)

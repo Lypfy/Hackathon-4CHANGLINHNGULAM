@@ -150,7 +150,7 @@ fun ResultScreen(
                         Icon(imageVector = Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isSendingSms) "Đang gửi báo người thân..." else "Hỏi người thân qua SMS",
+                            text = if (isSendingSms) "Đang thông báo người thân..." else "Thông báo cho người thân",
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }

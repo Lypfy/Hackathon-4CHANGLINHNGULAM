@@ -132,7 +132,7 @@ fun CameraCaptureScreen(
         if (hasPermission) {
             val previewView = remember {
                 PreviewView(context).apply {
-                    implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     scaleType = PreviewView.ScaleType.FILL_CENTER
                 }
             }
@@ -173,7 +173,9 @@ fun CameraCaptureScreen(
                     executor,
                 )
                 onDispose {
-                    runCatching { future.get().unbindAll() }
+                    if (future.isDone) {
+                        runCatching { future.get().unbindAll() }
+                    }
                 }
             }
 
