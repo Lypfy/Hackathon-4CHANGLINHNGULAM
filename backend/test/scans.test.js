@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import type { Server } from "node:http";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { Jimp, loadFont } from "jimp";
@@ -8,10 +7,9 @@ import { SANS_64_BLACK } from "jimp/fonts";
 
 import { createApp } from "../src/app.js";
 import { describeQr } from "../src/services/qrDecoder.js";
-import type { ScanResult } from "../src/types/scan.js";
 
-let server: Server;
-let baseUrl: string;
+let server;
+let baseUrl;
 
 before(async () => {
   server = createApp().listen(0, "127.0.0.1");
@@ -22,12 +20,12 @@ before(async () => {
 });
 
 after(async () => {
-  await new Promise<void>((resolve, reject) => {
+  await new Promise((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve());
   });
 });
 
-function scan(body: string, origin = "chrome-extension://demo") {
+function scan(body, origin = "chrome-extension://demo") {
   return fetch(`${baseUrl}/api/v1/scans`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin },
@@ -43,16 +41,12 @@ test("GET /health returns the extension-compatible health contract", async () =>
 
 test("existing text samples retain their risk levels and response fields", async t => {
   const path = new URL("../../samples/text.json", import.meta.url);
-  const cases = JSON.parse(await readFile(path, "utf8")) as Array<{
-    id: string;
-    text: string;
-    expected_risk: ScanResult["risk"];
-  }>;
+  const cases = JSON.parse(await readFile(path, "utf8"));
   for (const entry of cases) {
     await t.test(entry.id, async () => {
       const response = await scan(JSON.stringify({ text: entry.text }));
       assert.equal(response.status, 200);
-      const result = await response.json() as ScanResult;
+      const result = await response.json();
       assert.equal(result.risk, entry.expected_risk);
       assert.ok(result.signals.every(signal => typeof signal === "string"));
       assert.equal(typeof result.action, "string");
@@ -67,15 +61,15 @@ test("scan rejects invalid origins, invalid JSON and excessive input", async () 
     ['{"text":" "}', undefined, 422],
     [JSON.stringify({ text: "a".repeat(3001) }), undefined, 422],
     [JSON.stringify({ text: "a".repeat(33000) }), undefined, 413],
-  ] as const) {
+  ]) {
     const response = await scan(body, origin);
     assert.equal(response.status, status);
-    const error = await response.json() as { detail: unknown };
+    const error = await response.json();
     assert.equal(typeof error.detail, "string");
   }
 });
 
-function scanImage(body: Buffer, type = "image/png") {
+function scanImage(body, type = "image/png") {
   return fetch(`${baseUrl}/api/v1/scans/image`, {
     method: "POST",
     headers: { "Content-Type": type, Origin: "chrome-extension://demo" },
@@ -87,7 +81,7 @@ test("scans a QR image containing a web link without opening the link", async ()
   const buffer = await readFile(new URL("../../samples/qr-url.png", import.meta.url));
   const response = await scanImage(buffer);
   assert.equal(response.status, 200);
-  const result = await response.json() as ScanResult;
+  const result = await response.json();
   assert.equal(result.risk, "yellow");
   assert.match(result.signals[0], /Mã QR chứa đường link/);
   assert.equal(JSON.stringify(result).includes("example.com"), false);
@@ -99,7 +93,7 @@ test("OCR reads text locally from a JPEG with no QR", { timeout: 30000 }, async 
   image.print({ font, x: 25, y: 35, text: "OTP 123456" });
   const response = await scanImage(await image.getBuffer("image/jpeg"), "image/jpeg");
   assert.equal(response.status, 200);
-  const result = await response.json() as ScanResult;
+  const result = await response.json();
   assert.equal(result.risk, "yellow");
   assert.ok(result.signals.some(signal => signal.includes("OTP")));
 });
