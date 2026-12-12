@@ -16,7 +16,7 @@
   const MIN_INTERVAL_MS = 800;
   const MAX_CACHE_ENTRIES = 100;
   const MIN_CONTENT_IMG_PX = 90;
-  const MAX_IMG_CAPTURE_PX = 1600;
+  const MAX_IMG_CAPTURE_PX = 3000;
 
   const SENSITIVE_RE =
     /(otp|mật khẩu|mat khau|password|mã pin|ma pin|căn cước|can cuoc|cccd|cmnd|hộ chiếu|ho chieu|giấy tờ|giay to|sinh trắc|sinh trac|khuôn mặt|khuon mat|vneid|định danh|dinh danh|công an|cong an|tòa án|toa an|viện kiểm sát|vien kiem sat|thuế|nộp phạt|nop phat|bưu phẩm|buu pham|khóa tài khoản|khoa tai khoan|khóa thẻ|khoa the|ngân hàng|ngan hang|số dư|so du|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|mượn tiền|muon tien|vay tiền|vay tien|trả tiền|tra tien|nạp thẻ|nap the|tài khoản|tai khoan|xác minh|xac minh|nhận thưởng|nhan thuong|trúng thưởng|trung thuong|hoa hồng|hoa hong|việc nhẹ|viec nhe|đầu tư|dau tu|cài app|cai app|mã qr|vietqr|biên lai|bien lai|gấp|khẩn|chuyen gap|can gap)/i;
@@ -45,7 +45,11 @@
   const resultCache = new Map();
   const imageCache = new Map();
   const observedTextNodes = new WeakSet();
-  let observedImages = new WeakSet();
+  let observedImages = new WeakMap();
+  const imageLoadListeners = new WeakSet();
+  let activeImageRequest = null;
+  const dismissedMessages = new WeakMap();
+  const originalMessageStyles = new WeakMap();
 
   function hashText(text) {
     let h = 2166136261;
@@ -106,7 +110,7 @@
     const clone = textEl.cloneNode(true);
     if (clone instanceof Element) {
       clone
-        .querySelectorAll(".antiscam-explain-btn, .antiscam-img-bar")
+        .querySelectorAll(".antiscam-explain-btn, .antiscam-dismiss-btn, .antiscam-img-bar")
         .forEach((el) => el.remove());
     }
     return (clone.textContent || "").trim();
@@ -121,20 +125,19 @@
   function clearMessageStyle(node) {
     const target = getBadgeTarget(node);
     target.querySelector(".antiscam-explain-btn")?.remove();
-    Object.assign(target.style, {
-      display: "",
-      boxSizing: "",
-      maxWidth: "",
-      backgroundColor: "",
-      color: "",
-      border: "",
-      boxShadow: "",
-      outline: "",
-      outlineOffset: "",
-      borderRadius: "",
-      padding: "",
-    });
-    target.removeAttribute("title");
+    target.querySelector(".antiscam-dismiss-btn")?.remove();
+    const original = originalMessageStyles.get(target);
+    if (!original) return;
+    for (const attribute of ["style", "title"]) {
+      if (original[attribute] === null) target.removeAttribute(attribute);
+      else target.setAttribute(attribute, original[attribute]);
+    }
+    originalMessageStyles.delete(target);
+  }
+
+  function isMessageDismissed(node) {
+    return dismissedMessages.has(node) &&
+      dismissedMessages.get(node) === extractMessageText(node);
   }
 
   function buildActionButton(label, tone, onClick) {
@@ -165,6 +168,17 @@
   }
 
   function attachMessageBadge(node, result, text = "", isSingle = true) {
+    if (isMessageDismissed(node)) {
+      clearMessageStyle(node);
+      return;
+    }
+    const badgeTarget = getBadgeTarget(node);
+    if (!originalMessageStyles.has(badgeTarget)) {
+      originalMessageStyles.set(badgeTarget, {
+        style: badgeTarget.getAttribute("style"),
+        title: badgeTarget.getAttribute("title"),
+      });
+    }
     if (!result) {
       const target = getBadgeTarget(node);
       Object.assign(target.style, {
@@ -204,6 +218,7 @@
       : "Đáng ngờ – hãy xác minh trước khi làm theo";
 
     target.querySelector(".antiscam-explain-btn")?.remove();
+    target.querySelector(".antiscam-dismiss-btn")?.remove();
     const btn = buildActionButton("Xem giải thích", result.level, () => {
       sendRuntimeMessage({
         type: "AUTOWATCH_OPEN_EXPLANATION",
@@ -214,6 +229,14 @@
     });
     btn.className = "antiscam-explain-btn";
     target.appendChild(btn);
+    const dismissBtn = buildActionButton("Tắt cảnh báo", "NEUTRAL", () => {
+      dismissedMessages.set(node, extractMessageText(node));
+      clearMessageStyle(node);
+    });
+    dismissBtn.className = "antiscam-dismiss-btn";
+    dismissBtn.style.marginLeft = "8px";
+    dismissBtn.setAttribute("aria-label", "Tắt cảnh báo cho tin nhắn này");
+    target.appendChild(dismissBtn);
   }
 
   function isExcludedImage(img) {
@@ -225,6 +248,7 @@
 
   function isContentImage(img) {
     if (!(img instanceof HTMLImageElement)) return false;
+    if (!img.complete || !img.naturalWidth || !img.naturalHeight) return false;
     if (isExcludedImage(img)) return false;
     const src = img.currentSrc || img.src || "";
     if (!src || src.startsWith("data:image/svg")) return false;
@@ -233,14 +257,19 @@
     return w >= MIN_CONTENT_IMG_PX && h >= MIN_CONTENT_IMG_PX;
   }
 
+  function getImageKey(img) {
+    return [img.currentSrc || img.src || "", img.naturalWidth, img.naturalHeight].join("|");
+  }
+
   function captureImageSync(img) {
+    if (!img.complete || !img.naturalWidth || !img.naturalHeight) return null;
     const src = img.currentSrc || img.src || "";
     try {
       const rawW = img.naturalWidth || img.width;
       const rawH = img.naturalHeight || img.height;
       if (rawW > 0 && rawH > 0) {
         const maxSide = Math.max(rawW, rawH);
-        const scale = maxSide > MAX_IMG_CAPTURE_PX ? MAX_IMG_CAPTURE_PX / maxSide : 1;
+        const scale = Math.min(1, MAX_IMG_CAPTURE_PX / maxSide, Math.sqrt(7_500_000 / (rawW * rawH)));
         const w = Math.max(1, Math.round(rawW * scale));
         const h = Math.max(1, Math.round(rawH * scale));
         const canvas = document.createElement("canvas");
@@ -251,11 +280,8 @@
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
-          const mime = Math.max(w, h) <= 900 ? "image/png" : "image/jpeg";
-          const dataUri =
-            mime === "image/jpeg"
-              ? canvas.toDataURL(mime, 0.9)
-              : canvas.toDataURL(mime);
+          let dataUri = canvas.toDataURL("image/png");
+          if (dataUri.length > 6_800_000) dataUri = canvas.toDataURL("image/jpeg", 0.95);
           if (dataUri && dataUri.length <= 6_800_000) {
             return { imageBase64: dataUri, srcUrl: src };
           }
@@ -293,6 +319,155 @@
     return bar;
   }
 
+  let activeQrBubble = null;
+
+  function closeQrBubble() {
+    activeQrBubble?.close();
+    activeQrBubble = null;
+  }
+
+  function showQrBubble(img, result) {
+    closeQrBubble();
+    const bubble = document.createElement("div");
+    bubble.className = "antiscam-qr-bubble";
+    bubble.setAttribute("role", "dialog");
+    bubble.setAttribute("aria-label", "Thông tin mã QR");
+    Object.assign(bubble.style, {
+      position: "fixed", zIndex: "2147483647", padding: "16px",
+      boxSizing: "border-box", border: "1px solid #cbd5e1",
+      borderRadius: "12px", background: "#ffffff", color: "#0f172a",
+      boxShadow: "0 8px 28px #0003", font: "14px/1.5 Arial, sans-serif",
+      overflowWrap: "anywhere", overflowY: "auto", maxHeight: "70vh",
+    });
+    const heading = document.createElement("div");
+    Object.assign(heading.style, { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" });
+    const title = document.createElement("strong");
+    title.textContent = "Thông tin mã QR";
+    const close = buildActionButton("Đóng", "NEUTRAL", closeQrBubble);
+    heading.append(title, close);
+    bubble.appendChild(heading);
+    if (result && !result.error) {
+      const levels = {
+        RED: { text: "Nguy hiểm", color: "#991b1b", background: "#fef2f2", border: "#dc2626" },
+        YELLOW: { text: "Đáng ngờ", color: "#92400e", background: "#fffbeb", border: "#d97706" },
+        GREEN: { text: "An toàn", color: "#166534", background: "#f0fdf4", border: "#16a34a" },
+      };
+      const level = levels[result.level] || levels.YELLOW;
+      const badge = document.createElement("div");
+      badge.className = "antiscam-qr-status";
+      badge.setAttribute("role", "status");
+      badge.textContent = level.text;
+      Object.assign(badge.style, {
+        marginTop: "12px", padding: "8px 12px", borderRadius: "8px",
+        fontWeight: "700", color: level.color, backgroundColor: level.background,
+        border: `1px solid ${level.border}`,
+      });
+      bubble.style.borderColor = level.border;
+      bubble.appendChild(badge);
+      if (result.level === "GREEN") {
+        const note = document.createElement("p");
+        note.textContent = "Chưa phát hiện dấu hiệu rủi ro trong dữ liệu đã kiểm tra. Kết quả không đảm bảo 100%.";
+        Object.assign(note.style, { margin: "6px 0 0", fontSize: "12px", color: "#475569" });
+        bubble.appendChild(note);
+      }
+    }
+    const qr = result?.qr;
+    const rows = qr?.found ? [
+      ["Ngân hàng", qr.bank],
+      ["Mã ngân hàng (BIN)", qr.bin],
+      ["Số tài khoản", qr.accountFull || qr.account],
+      ["Số tiền", qr.amount != null ? new Intl.NumberFormat("vi-VN").format(qr.amount) + " đồng" : null],
+      ["Nội dung", qr.message],
+      ["URL", qr.url],
+      ["Tên Wi-Fi", qr.wifi?.ssid],
+      ["Bảo mật Wi-Fi", qr.wifi?.authentication],
+    ].filter(([, value]) => value != null && value !== "") : [];
+    for (const [label, value] of rows) {
+      const row = document.createElement("div");
+      row.style.marginTop = "10px";
+      const labelEl = document.createElement("strong");
+      labelEl.textContent = label + ": ";
+      const valueEl = document.createElement("span");
+      valueEl.textContent = value;
+      row.append(labelEl, valueEl);
+      bubble.appendChild(row);
+    }
+    if (qr?.wifi?.password) {
+      const row = document.createElement("div");
+      row.style.marginTop = "10px";
+      const value = document.createElement("span");
+      value.textContent = "Mật khẩu Wi-Fi: •••••••• ";
+      let visible = false;
+      const toggle = buildActionButton("Hiện", "NEUTRAL", (btn) => {
+        visible = !visible;
+        value.textContent = "Mật khẩu Wi-Fi: " + (visible ? qr.wifi.password : "••••••••") + " ";
+        btn.textContent = visible ? "Ẩn" : "Hiện";
+        position();
+      });
+      row.append(value, toggle);
+      bubble.appendChild(row);
+    }
+    const status = document.createElement("p");
+    status.style.marginBottom = "0";
+    status.textContent = !result
+      ? "Đang quét ảnh / QR. Thông tin sẽ hiện tại đây khi có kết quả."
+      : result.error
+        ? "Quét ảnh chưa thành công. Hãy kiểm tra kết nối và bấm Kiểm tra ảnh / QR để thử lại."
+        : !qr?.found
+      ? "Chưa đọc được mã QR trong ảnh. Hãy thử ảnh rõ hơn."
+      : qr.bin && !qr.valid
+        ? "Mã kiểm tra VietQR không hợp lệ. Hãy xác minh thông tin."
+        : rows.length === 0
+          ? "Đã tìm thấy QR nhưng chưa nhận diện được loại thông tin."
+          : qr.bin && !qr.bank
+            ? "Chưa tra được tên ngân hàng theo mã BIN."
+            : "Kết quả được đọc từ mã QR.";
+    bubble.appendChild(status);
+
+    function position() {
+      if (!img.isConnected) {
+        closeQrBubble();
+        return;
+      }
+      const rect = img.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        closeQrBubble();
+        return;
+      }
+      const width = Math.min(340, window.innerWidth - 24);
+      bubble.style.width = width + "px";
+      const right = rect.right + 12;
+      const left = right + width <= window.innerWidth - 12 ? right : rect.left - width - 12;
+      bubble.style.left = Math.max(12, Math.min(left, window.innerWidth - width - 12)) + "px";
+      bubble.style.top = Math.max(12, Math.min(rect.top, window.innerHeight - bubble.offsetHeight - 12)) + "px";
+    }
+    function onKey(event) {
+      if (event.key === "Escape") closeQrBubble();
+    }
+    bubble.addEventListener("click", (event) => event.stopPropagation());
+    document.body.appendChild(bubble);
+    activeQrBubble = {
+      close() {
+        bubble.remove();
+        window.removeEventListener("scroll", position, true);
+        window.removeEventListener("resize", position);
+        document.removeEventListener("keydown", onKey);
+      },
+    };
+    window.addEventListener("scroll", position, true);
+    window.addEventListener("resize", position);
+    document.addEventListener("keydown", onKey);
+    position();
+    return bubble;
+  }
+
+  function addQrInfoButton(bar, img, result) {
+    if (!result.qr?.found) return;
+    const btn = buildActionButton("Thông tin QR", "NEUTRAL", () => showQrBubble(img, result));
+    btn.style.marginLeft = "8px";
+    bar.appendChild(btn);
+  }
+
   function clearImageDecoration(img) {
     img.style.outline = "";
     img.style.outlineOffset = "";
@@ -315,17 +490,34 @@
     });
     const btn = buildActionButton("Kiểm tra ảnh / QR", "NEUTRAL", (buttonEl) => {
       const captured = captureImageSync(img);
+      if (!captured) {
+        buttonEl.textContent = "Ảnh đang tải — bấm lại khi ảnh rõ";
+        return;
+      }
+      const requestEpoch = chatEpoch;
+      const source = getImageKey(img);
       const originalLabel = buttonEl.textContent;
-      buttonEl.textContent = "Đang mở kiểm tra...";
+      buttonEl.textContent = "Đang quét ảnh / QR...";
       buttonEl.disabled = true;
+      const pendingBubble = showQrBubble(img, null);
       sendRuntimeMessage(
         {
-          type: "AUTOWATCH_CHECK_IMAGE_MANUAL",
+          type: "AUTOWATCH_ANALYZE_IMAGE",
+          commit: false,
           ...captured,
         },
-        () => {
+        (response) => {
           buttonEl.textContent = originalLabel;
           buttonEl.disabled = false;
+          if (!img.isConnected || requestEpoch !== chatEpoch || source !== getImageKey(img)) return;
+          if (!response?.ok || !response.result) {
+            buttonEl.textContent = "Quét lỗi — bấm để thử lại";
+            if (pendingBubble.isConnected) showQrBubble(img, { error: true });
+            return;
+          }
+          rememberCache(imageCache, getImageKey(img), response.result);
+          applyImageAnalysisDecoration(img, response.result);
+          if (pendingBubble.isConnected) showQrBubble(img, response.result);
         },
       );
     });
@@ -355,6 +547,7 @@
 
     if (result.level === "GREEN") {
       clearImageDecoration(img);
+      if (result.qr?.found) addQrInfoButton(getOrCreateImageBar(img), img, result);
       return;
     }
 
@@ -388,6 +581,7 @@
       });
     });
     bar.append(label, btn);
+    addQrInfoButton(bar, img, result);
   }
 
   function flushImageQueue() {
@@ -399,39 +593,58 @@
       flushImageQueue();
       return;
     }
-    imageInFlight = true;
-    const reqEpoch = chatEpoch;
+    if (!isContentImage(item.img) || item.key !== getImageKey(item.img)) {
+      flushImageQueue();
+      return;
+    }
     const captured = captureImageSync(item.img);
+    if (!captured) {
+      flushImageQueue();
+      return;
+    }
+    imageInFlight = true;
+    activeImageRequest = item;
+    const reqEpoch = chatEpoch;
+    const pendingBubble = showQrBubble(item.img, null);
 
     sendRuntimeMessage(
-      {
-        type: "AUTOWATCH_ANALYZE_IMAGE",
-        ...captured,
-        commit: false,
-      },
+      { type: "AUTOWATCH_ANALYZE_IMAGE", ...captured, commit: false },
       (response) => {
         imageInFlight = false;
-        if (!response?.ok || !response.result) {
-          renderManualImageButton(item.img);
-        } else {
-          rememberCache(imageCache, item.key, response.result);
-          applyImageAnalysisDecoration(item.img, response.result);
-          if (reqEpoch === chatEpoch && response.result.level !== "GREEN") {
-            sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: response.result });
+        activeImageRequest = null;
+        const current = autowatchEnabled && autoScanImagesEnabled &&
+          reqEpoch === chatEpoch && item.img.isConnected &&
+          item.key === getImageKey(item.img) && isContentImage(item.img);
+        if (current) {
+          if (!response?.ok || !response.result) {
+            renderManualImageButton(item.img);
+            if (pendingBubble.isConnected) showQrBubble(item.img, { error: true });
+          } else {
+            rememberCache(imageCache, item.key, response.result);
+            applyImageAnalysisDecoration(item.img, response.result);
+            if (pendingBubble.isConnected) showQrBubble(item.img, response.result);
+            if (response.result.level !== "GREEN") {
+              sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: response.result });
+            }
           }
+        } else if (pendingBubble.isConnected) {
+          closeQrBubble();
         }
-        if (pendingImageQueue.length > 0) {
-          setTimeout(flushImageQueue, 400);
-        }
+        if (pendingImageQueue.length > 0) setTimeout(flushImageQueue, 400);
       },
     );
   }
 
   function handleReadyImage(img) {
     if (!autowatchEnabled || !isContentImage(img)) return;
-    const key = img.currentSrc || img.src || "";
+    const key = getImageKey(img);
     const cached = key ? imageCache.get(key) : null;
     if (cached) {
+      if (cached.qr?.found) {
+        applyImageAnalysisDecoration(img, cached);
+        if (autoScanImagesEnabled) showQrBubble(img, cached);
+        return;
+      }
       if (cached.level === "GREEN") {
         if (!autoScanImagesEnabled) renderManualImageButton(img);
         else clearImageDecoration(img);
@@ -447,7 +660,12 @@
       return;
     }
 
-    if (pendingImageQueue.some((q) => q.img === img)) return;
+    if (activeImageRequest?.img === img && activeImageRequest.key === key) return;
+    const queued = pendingImageQueue.find((item) => item.img === img);
+    if (queued) {
+      queued.key = key;
+      return;
+    }
     if (pendingImageQueue.length >= 4) {
       const dropped = pendingImageQueue.shift();
       if (dropped) renderManualImageButton(dropped.img);
@@ -458,23 +676,21 @@
   }
 
   function inspectSingleImage(img, forceRefresh = false) {
-    if (!(img instanceof HTMLImageElement)) return;
-    if (isExcludedImage(img)) return;
-    if (!forceRefresh && observedImages.has(img)) return;
-    if (isContentImage(img)) {
-      observedImages.add(img);
-      handleReadyImage(img);
-      return;
-    }
-    if (!img.dataset.antiscamLoadBound) {
-      img.dataset.antiscamLoadBound = "1";
+    if (!autowatchEnabled || !(img instanceof HTMLImageElement) || isExcludedImage(img)) return;
+    if (!imageLoadListeners.has(img)) {
+      imageLoadListeners.add(img);
       img.addEventListener("load", () => {
-        if (isContentImage(img)) {
-          observedImages.add(img);
-          handleReadyImage(img);
-        }
+        // Zalo can replace a placeholder or reuse the same URL for a sharper image.
+        imageCache.delete(getImageKey(img));
+        observedImages.delete(img);
+        inspectSingleImage(img, true);
       });
     }
+    if (!isContentImage(img)) return;
+    const key = getImageKey(img);
+    if (!forceRefresh && observedImages.get(img) === key) return;
+    observedImages.set(img, key);
+    handleReadyImage(img);
   }
 
   function inspectMessageImages(node, { forceRefresh = false } = {}) {
@@ -529,7 +745,8 @@
             item.nodes.forEach(clearMessageStyle);
           } else {
             applyItemResult(item, response.result);
-            if (batchEpoch === chatEpoch && response.result.level !== "GREEN") {
+            if (batchEpoch === chatEpoch && response.result.level !== "GREEN" &&
+                item.nodes.some((node) => !isMessageDismissed(node))) {
               sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: response.result });
             }
           }
@@ -561,6 +778,7 @@
             return;
           }
           applyItemResult(item, result);
+          if (item.nodes.every(isMessageDismissed)) return;
           if (result.level === "RED") topResult = result;
           else if (result.level === "YELLOW" && topResult?.level !== "RED") topResult = result;
         });
@@ -580,6 +798,7 @@
     observedTextNodes.add(node);
 
     const text = extractMessageText(node);
+    if (isMessageDismissed(node)) return;
     if (!passesLocalFilter(text)) return;
 
     const hash = hashText(text);
@@ -626,6 +845,7 @@
   }
 
   function refreshImagesForModeChange() {
+    closeQrBubble();
     while (pendingImageQueue.length > 0) {
       const item = pendingImageQueue.pop();
       if (item) clearImageDecoration(item.img);
@@ -646,6 +866,7 @@
   }
 
   function resetForChatSwitch(nextKey) {
+    closeQrBubble();
     currentChatKey = nextKey;
     chatEpoch += 1;
     if (debounceTimer) {
@@ -695,7 +916,9 @@
         for (const added of mutation.addedNodes) {
           if (!(added instanceof Element)) continue;
           if (
+            added.classList.contains("antiscam-qr-bubble") ||
             added.classList.contains("antiscam-img-bar") ||
+            added.classList.contains("antiscam-dismiss-btn") ||
             added.classList.contains("antiscam-explain-btn")
           ) {
             continue;
@@ -751,7 +974,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["src"],
+      attributeFilter: ["src", "srcset", "sizes"],
     });
   }
 
@@ -769,7 +992,7 @@
     if (changes.autowatchEnabled) {
       autowatchEnabled = Boolean(changes.autowatchEnabled.newValue);
       if (autowatchEnabled) {
-        observedImages = new WeakSet();
+        observedImages = new WeakMap();
         scanRecentInContainer();
       } else {
         resetForChatSwitch(currentChatKey);

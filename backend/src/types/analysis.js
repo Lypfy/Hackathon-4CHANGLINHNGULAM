@@ -36,6 +36,6 @@
  * @property {string} speechText
  * @property {Coverage} coverage
  * @property {{ title: string, source: string, url: string }[]} citations
- * @property {{ found: true, valid: boolean, bank: string | null, bin: string | null, account: string | null, amount: number | null, message: string | null, url: string | null } | null} qr
+ * @property {{ found: true, valid: boolean, bank: string | null, bin: string | null, account: string | null, accountFull: string | null, amount: number | null, message: string | null, url: string | null, wifi: {ssid:string, password:string, authentication:string} | null } | null} qr
  */
 export {};

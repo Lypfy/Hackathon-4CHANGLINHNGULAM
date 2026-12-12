@@ -2,7 +2,7 @@ importScripts("api-config.js");
 
 const { baseUrl: API_BASE, apiKey: API_KEY, maxImageBytes: MAX_IMAGE_BYTES } = globalThis.antiScamApi;
 const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg"]);
-const MAX_DIMENSION = 1600;
+const MAX_DIMENSION = 3000;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel
@@ -49,7 +49,7 @@ async function normalizeImageBlob(blob, contentType) {
   const bmp = await createImageBitmap(blob);
   try {
     const maxSide = Math.max(bmp.width, bmp.height);
-    const scale = maxSide > MAX_DIMENSION ? MAX_DIMENSION / maxSide : 1;
+    const scale = Math.min(1, MAX_DIMENSION / maxSide, Math.sqrt(7_500_000 / (bmp.width * bmp.height)));
     const withinPixels = bmp.width * bmp.height <= 7_500_000;
     if (
       scale === 1 &&
@@ -71,10 +71,12 @@ async function normalizeImageBlob(blob, contentType) {
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(bmp, 0, 0, width, height);
 
-    const outMime = Math.max(width, height) <= 900 ? "image/png" : "image/jpeg";
-    const outBlob = await canvas.convertToBlob(
-      outMime === "image/jpeg" ? { type: outMime, quality: 0.9 } : { type: outMime },
-    );
+    let outMime = "image/png";
+    let outBlob = await canvas.convertToBlob({ type: outMime });
+    if (outBlob.size > MAX_IMAGE_BYTES) {
+      outMime = "image/jpeg";
+      outBlob = await canvas.convertToBlob({ type: outMime, quality: 0.95 });
+    }
     if (outBlob.size === 0 || outBlob.size > MAX_IMAGE_BYTES) return null;
     const outBuf = await outBlob.arrayBuffer();
     return `data:${outMime};base64,${arrayBufferToBase64(outBuf)}`;

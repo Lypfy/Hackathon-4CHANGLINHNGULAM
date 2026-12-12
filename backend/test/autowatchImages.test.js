@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import test from "node:test";
+
+// Run the actual content script with controlled image load events and runtime replies.
+function createHarness() {
+  class Element {
+    constructor() {
+      this.children = [];
+      this.style = {};
+      this.events = {};
+      this.className = "";
+      this.text = "";
+      this.isConnected = true;
+      this.complete = true;
+      this.naturalWidth = 1200;
+      this.naturalHeight = 1800;
+      this.src = "https://example.org/qr.png";
+      this.offsetHeight = 220;
+    }
+    get classList() { return { contains: name => this.className.split(" ").includes(name) }; }
+    get textContent() { return this.text + this.children.map(child => child.textContent).join(" "); }
+    set textContent(value) { this.text = value; }
+    setAttribute() {}
+    addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
+    removeEventListener() {}
+    dispatch(name) { for (const fn of this.events[name] ?? []) fn(); }
+    append(...items) { items.forEach(item => this.appendChild(item)); }
+    appendChild(child) { child.parentElement = this; this.children.push(child); }
+    replaceChildren() { for (const child of [...this.children]) child.remove(); this.text = ""; }
+    remove() {
+      this.isConnected = false;
+      if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this);
+    }
+    closest() { return null; }
+    querySelectorAll() { return this.children.filter(child => child.className === "antiscam-img-bar"); }
+    getBoundingClientRect() { return { top: 50, bottom: 300, left: 20, right: 200 }; }
+  }
+
+  const body = new Element();
+  const requests = [];
+  const timers = [];
+  const captures = [];
+  const sample = readFileSync(new URL("../../samples/qr-url.png", import.meta.url));
+  const context = vm.createContext({
+    Element, HTMLImageElement: Element,
+    getComputedStyle: () => ({ position: "relative" }),
+    setTimeout: fn => { timers.push(fn); return timers.length; },
+    clearTimeout() {},
+    window: { innerWidth: 1000, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+    document: {
+      body, readyState: "loading", addEventListener() {}, removeEventListener() {},
+      querySelectorAll() { return []; },
+      createElement(tag) {
+        const element = new Element();
+        if (tag === "canvas") {
+          element.getContext = () => ({ fillRect() {}, drawImage() {}, fillStyle: "" });
+          element.toDataURL = mime => {
+            captures.push({ mime, width: element.width, height: element.height });
+            return "data:image/png;base64," + sample.toString("base64");
+          };
+        }
+        return element;
+      },
+    },
+    chrome: {
+      runtime: { id: "test", sendMessage(message, callback) { requests.push({ message, callback }); } },
+      storage: { local: { get() {} }, onChanged: { addListener() {} } },
+    },
+  });
+  const source = readFileSync(new URL("../../extension/content/zaloAutowatch.js", import.meta.url), "utf8");
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
+    autowatchEnabled = true;
+    autoScanImagesEnabled = true;
+    globalThis.audit = {
+      inspectSingleImage, closeQrBubble,
+      disableImages() { autoScanImagesEnabled = false; refreshImagesForModeChange(); }
+    };
+  })();`), context);
+  const img = new Element();
+  const parent = new Element();
+  parent.appendChild(img);
+  return {
+    ...context.audit, img, body, requests, captures,
+    flushTimers() { while (timers.length) timers.shift()(); },
+    analysisRequests() { return requests.filter(request => request.message.type === "AUTOWATCH_ANALYZE_IMAGE"); },
+  };
+}
+
+const result = {
+  level: "GREEN",
+  qr: { found: true, valid: true, bank: "Vietcombank", accountFull: "1049840057" },
+};
+
+test("automatic images wait for load, preserve PNG detail and show bubble without a click", () => {
+  const h = createHarness();
+  h.img.complete = false;
+  h.inspectSingleImage(h.img);
+  assert.equal(h.analysisRequests().length, 0);
+  h.img.complete = true;
+  h.img.dispatch("load");
+  assert.equal(h.analysisRequests().length, 1);
+  assert.match(h.body.textContent, /Đang quét ảnh/);
+  assert.deepEqual(h.captures[0], { mime: "image/png", width: 1200, height: 1800 });
+  h.analysisRequests()[0].callback({ ok: true, result });
+  assert.match(h.body.textContent, /Vietcombank/);
+  assert.match(h.body.textContent, /1049840057/);
+  h.inspectSingleImage(h.img);
+  assert.equal(h.analysisRequests().length, 1);
+});
+
+test("a changed image source is rescanned and stale replies cannot update the new image", () => {
+  const h = createHarness();
+  h.inspectSingleImage(h.img);
+  h.img.complete = false;
+  h.img.src = "https://example.org/new-qr.png";
+  h.inspectSingleImage(h.img, true);
+  assert.equal(h.analysisRequests().length, 1);
+  h.img.complete = true;
+  h.img.dispatch("load");
+  h.analysisRequests()[0].callback({ ok: true, result });
+  assert.doesNotMatch(h.body.textContent, /1049840057/);
+  h.flushTimers();
+  assert.equal(h.analysisRequests().length, 2);
+  h.analysisRequests()[1].callback({ ok: true, result });
+  assert.match(h.body.textContent, /1049840057/);
+});
+
+test("no QR, failure, dismissal and disabling scanning keep correct bubble states", () => {
+  for (const response of [
+    { ok: true, result: { level: "YELLOW", qr: null } },
+    { ok: false },
+  ]) {
+    const h = createHarness();
+    h.inspectSingleImage(h.img);
+    h.analysisRequests()[0].callback(response);
+    assert.match(h.body.textContent, response.ok ? /Chưa đọc được mã QR/ : /chưa thành công/);
+  }
+  for (const action of ["closeQrBubble", "disableImages"]) {
+    const h = createHarness();
+    h.inspectSingleImage(h.img);
+    h[action]();
+    h.analysisRequests()[0].callback({ ok: true, result });
+    assert.equal(h.body.children.length, 0);
+  }
+});
+
+test("an automatically captured QR image decodes through the real backend pipeline into the bubble", async () => {
+  const { runAnalysis } = await import("../src/services/orchestrator.js");
+  const h = createHarness();
+  h.inspectSingleImage(h.img);
+  const request = h.analysisRequests()[0];
+  const result = await runAnalysis({ source: "autowatch", imageBase64: request.message.imageBase64 }, {
+    readText: async () => "",
+    listScenarios: async () => [],
+    listTextRules: async () => [{ id: "test", phrases: ["OTP"], message: "OTP" }],
+    retrieve: async () => [],
+    analyzeWithAi: async () => ({ level: "GREEN", extracted: {}, usedDocIds: [] }),
+    checkBlacklist: async () => [],
+    analyzeUrl: async url => ({ url, domain: "example.com", ageDays: null, reasons: [] }),
+  });
+  assert.equal(result.coverage.qr, "ok");
+  assert.equal(result.qr.url, "https://example.com/verify");
+  request.callback({ ok: true, result });
+  assert.match(h.body.textContent, /https:\/\/example.com\/verify/);
+});
+
+test("background image conversion preserves QR resolution and uses PNG within the size limit", async () => {
+  let dimensions;
+  let format;
+  const content = new Uint8Array([1, 2, 3]);
+  class Canvas {
+    constructor(width, height) { dimensions = { width, height }; }
+    getContext() { return { fillRect() {}, drawImage() {} }; }
+    async convertToBlob(options) { format = options.type; return new Blob([content], { type: format }); }
+  }
+  const listener = { addListener() {} };
+  const context = vm.createContext({
+    importScripts() {}, Blob, Uint8Array, btoa,
+    antiScamApi: { maxImageBytes: 5 * 1024 * 1024 },
+    chrome: { runtime: { onInstalled: listener, onMessage: listener }, contextMenus: { onClicked: listener } },
+    createImageBitmap: async () => ({ width: 2000, height: 2000, close() {} }),
+    OffscreenCanvas: Canvas,
+    blob: new Blob([content], { type: "image/webp" }),
+  });
+  vm.runInContext(readFileSync(new URL("../../extension/background.js", import.meta.url), "utf8"), context);
+  const uri = await vm.runInContext('normalizeImageBlob(blob, "image/webp")', context);
+  assert.deepEqual(dimensions, { width: 2000, height: 2000 });
+  assert.equal(format, "image/png");
+  assert.match(uri, /^data:image\/png;base64,/);
+});
+
+test("QR bubble shows the backend risk level with matching color", () => {
+  for (const [level, text, border] of [
+    ["RED", "Nguy hiểm", "#dc2626"],
+    ["YELLOW", "Đáng ngờ", "#d97706"],
+    ["GREEN", "An toàn", "#16a34a"],
+    ["UNKNOWN", "Đáng ngờ", "#d97706"],
+  ]) {
+    const h = createHarness();
+    h.inspectSingleImage(h.img);
+    assert.ok(!h.body.children[0].children.some(child => child.className === "antiscam-qr-status"));
+    h.analysisRequests()[0].callback({ ok: true, result: { ...result, level } });
+    const bubble = h.body.children[0];
+    const badge = bubble.children.find(child => child.className === "antiscam-qr-status");
+    assert.equal(badge.textContent, text);
+    assert.equal(bubble.style.borderColor, border);
+    if (level === "GREEN") assert.match(bubble.textContent, /Kết quả không đảm bảo 100%/);
+  }
+});

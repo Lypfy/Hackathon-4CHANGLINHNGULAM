@@ -203,3 +203,12 @@ test("decodeVietQr handles plain-text QR, images with no QR, and corrupt buffers
   assert.equal(corrupt.found, false);
   assert.deepEqual(corrupt.reasons, []);
 });
+
+test("Wi-Fi QR preserves escaped network names and passwords", async () => {
+  const report = await decodeVietQr({ bitmap: {} }, {
+    scanner: () => String.raw`WIFI:T:WPA;S:Home\;Net;P:pass\;word;;`,
+  });
+  assert.equal(report.found, true);
+  assert.deepEqual(report.wifi, { ssid: "Home;Net", password: "pass;word", authentication: "WPA" });
+  assert.equal(report.reasons[0].code, "QR_WIFI");
+});

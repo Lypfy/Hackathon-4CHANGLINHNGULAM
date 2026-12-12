@@ -10,6 +10,14 @@
 </div>
 <output id="result">PENDING</output>
 <script>
+  // Model loaded images with known dimensions for the content script.
+  document.querySelectorAll("img").forEach(img => {
+    Object.defineProperties(img, {
+      complete: { get: () => true },
+      naturalWidth: { get: () => img.width },
+      naturalHeight: { get: () => img.height }
+    });
+  });
   let onSettingsChanged;
   chrome.runtime = { id: "test", sendMessage() {} };
   chrome.storage = {
