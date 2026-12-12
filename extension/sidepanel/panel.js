@@ -126,12 +126,23 @@ function renderResult(result) {
 
   const qrRows = result.qr?.found
     ? [
-        result.qr.bank && `Ngân hàng: ${result.qr.bank}`,
+        result.qr.bank
+          ? `Ngân hàng: ${result.qr.bank}`
+          : result.qr.bin && `Mã ngân hàng (BIN): ${result.qr.bin}. Chưa tra được tên ngân hàng.`,
         result.qr.account && `Số tài khoản: ${result.qr.account}`,
-        result.qr.amount && `Số tiền: ${result.qr.amount} đồng`,
+        result.qr.amount != null && `Số tiền: ${new Intl.NumberFormat("vi-VN").format(result.qr.amount)} đồng`,
         result.qr.message && `Nội dung: ${result.qr.message}`,
+        result.qr.url && `Đường link trong QR: ${result.qr.url}`,
+        !result.qr.valid && result.qr.bin && "Mã kiểm tra VietQR không hợp lệ. Hãy xác minh lại thông tin.",
       ].filter(Boolean)
-    : [];
+    : result.coverage?.qr === "error"
+      ? ["Chưa hoàn tất đọc mã QR. Hãy thử lại với ảnh rõ hơn."]
+      : result.coverage?.qr === "ok"
+        ? ["Chưa tìm thấy mã QR trong ảnh. Hãy chọn ảnh rõ, có đủ bốn góc của mã."]
+        : [];
+  if (result.qr?.found && qrRows.length === 0) {
+    qrRows.push("Đã tìm thấy mã QR nhưng chưa đọc được thông tin ngân hàng.");
+  }
   renderList("qr-section", "qr-list", qrRows, (li, row) => {
     li.textContent = row;
   });
