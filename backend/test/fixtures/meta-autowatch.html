@@ -7,6 +7,7 @@
 <div role="row" aria-label="10:30, You sent: OTP"><div dir="auto">OTP</div></div>
 <div role="row"><div dir="auto">OTP</div></div></div>
 <pre id="report">pending</pre>
+<div role="article" aria-label="Bình luận của Người thử" id="normalComment"><div dir="auto">Dev fullstack intern</div></div>
 <div role="log" aria-label="Tin nhắn trong cuộc trò chuyện với Người thử">
 <div role="article" id="liveIncoming"><div aria-label="Lúc 22:34, Người thử: Đưa mã OTP đây"><div dir="auto">Đưa mã OTP đây</div></div><button aria-label="Nhập, Tin nhắn do Người thử gửi lúc 22:34: Đưa mã OTP đây"></button></div>
 <div role="article" id="liveOutgoing"><div dir="auto">Gửi OTP</div><button aria-label="Nhập, Tin nhắn do Bạn gửi lúc 22:35: Gửi OTP"></button></div>
@@ -32,7 +33,7 @@ let changeSettings;
 const calls = [];
 const pending = [];
 chrome.storage = {local:{get(defaults,cb){cb(defaults);}},onChanged:{addListener(fn){changeSettings=fn;}}};
-chrome.runtime = {sendMessage(message){calls.push(message); return new Promise(resolve=>pending.push(resolve));}};
+chrome.runtime = {id:'test-extension',sendMessage(message){calls.push(message); return new Promise(resolve=>pending.push(resolve));}};
 // Deliver viewport entries deterministically while the browser provides the real DOM/layout.
 window.IntersectionObserver = class {
   constructor(callback){this.callback=callback;}
@@ -50,22 +51,30 @@ window.IntersectionObserver = class {
     assert(report.textContent==='PASS readers',report.textContent);
     await wait(400);
     const batch=calls.find(c=>c.type==='AUTOWATCH_ANALYZE_BATCH');
-    assert(batch?.items.length===5 && batch.items.some(i=>i.text==='Bài viết gốc') && batch.items.some(i=>i.text==='Đưa mã OTP đây') && batch.items.some(i=>i.text.startsWith('Việc nhẹ') && !i.text.includes('Kết quả tìm kiếm')),'expected normal post, isolated search post, comment and incoming messages');
+    assert(batch?.items.length===6 && batch.items.some(i=>i.text==='Bài viết gốc') && batch.items.some(i=>i.text==='Đưa mã OTP đây') && batch.items.some(i=>i.text.startsWith('Việc nhẹ') && !i.text.includes('Kết quả tìm kiếm')),'expected normal post, isolated search post, comments and incoming messages');
     assert(calls.filter(c=>c.type==='AUTOWATCH_ANALYZE_IMAGE' && c.imageBase64).length===1,'expected only the attached QR');
     chat.setAttribute('aria-label','Messages in a conversation with Other');
-    pending.shift()({ok:true,results:batch.items.map(i=>({id:i.id,level:i.text==='Bài viết gốc' ? 'GREEN' : 'RED'}))});
+    pending.shift()({ok:true,results:batch.items.map(i=>({id:i.id,level:['Bài viết gốc','Dev fullstack intern'].includes(i.text) ? 'GREEN' : 'RED'}))});
     pending.shift()({ok:true,result:{level:'GREEN',qr:{found:true,url:'https://example.org/verify'}}});
     await wait(50);
     assert(comment.querySelector('[data-famalert-ui]'),'comment missing alert');
-    const greenBar = post.querySelector(':scope > [data-famalert-ui]');
+    const commentBody = comment.querySelector('[dir="auto"]');
+    assert(getComputedStyle(commentBody).backgroundColor==='rgb(254, 242, 242)','comment content should be colored red');
+    assert(commentBody.querySelector('[data-famalert-ui]'),'comment controls should sit inside the colored content');
+    const greenBar = post.querySelector('[data-famalert-ui]');
     assert(greenBar?.textContent.includes('An toàn – chưa phát hiện dấu hiệu lừa đảo'),'normal post needs a GREEN status');
-    assert(getComputedStyle(greenBar).backgroundColor==='rgb(240, 253, 244)','GREEN status needs green background');
+    assert(getComputedStyle(post.querySelector('[data-ad-preview="message"]')).backgroundColor==='rgb(240, 253, 244)','post text needs green background');
     assert([...greenBar.querySelectorAll('button')].some(button=>button.textContent==='Xem kết quả'),'GREEN result should open explanation');
     const messageBody = liveIncoming.querySelector('[dir="auto"]');
     assert(getComputedStyle(messageBody).backgroundColor==='rgb(254, 242, 242)','Messenger text should have red warning background');
     assert(getComputedStyle(messageBody).outlineColor==='rgb(185, 28, 28)','Messenger text should have red outline');
     [...liveIncoming.querySelectorAll('button')].find(button=>button.textContent==='Tắt cảnh báo').click();
     assert(!messageBody.style.backgroundColor && !messageBody.style.outline,'dismiss should restore original bubble style');
+    const greenCommentBody = normalComment.querySelector('[dir="auto"]');
+    assert(getComputedStyle(greenCommentBody).backgroundColor==='rgb(240, 253, 244)','normal comment content should be colored green');
+    assert(greenCommentBody.querySelector('[data-famalert-ui]'),'green comment controls should stay inside content');
+    [...greenCommentBody.querySelectorAll('button')].find(button=>button.textContent==='Ẩn kết quả').click();
+    assert(!greenCommentBody.style.backgroundColor,'hide result should restore comment background');
     assert(searchStory.querySelector('[data-famalert-ui]'),'search post missing alert');
     assert(!chat.querySelector('[data-famalert-ui]'),'stale reply decorated another chat');
     const info=[...comment.querySelectorAll('button')].find(b=>b.textContent==='Thông tin QR');

@@ -9,7 +9,28 @@
   const records = new Map();
   let openImage = null;
   const ui = '[data-famalert-ui], .antiscam-qr-bubble';
-  const send = message => chrome.runtime.sendMessage(message).catch(() => null);
+  async function send(message) {
+    try {
+      if (!chrome.runtime?.id) throw new Error('Extension context invalidated');
+      return await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      if (!chrome.runtime?.id || /context invalidated/i.test(String(error))) {
+        settings.metaAutowatchEnabled = false;
+        configure();
+        if (!document.querySelector('[data-famalert-reload]')) {
+          const notice = document.createElement('div');
+          notice.dataset.famalertUi = '';
+          notice.dataset.famalertReload = '';
+          Object.assign(notice.style,{position:'fixed',bottom:'16px',left:'16px',zIndex:'2147483647',
+            background:'#fffbeb',color:'#78350f',padding:'12px',border:'1px solid #d97706',borderRadius:'8px'});
+          notice.textContent = 'FamAlert vừa được cập nhật. Tải lại trang để tiếp tục Tự canh. ';
+          notice.appendChild(buildActionButton('Tải lại trang','NEUTRAL',() => location.reload()));
+          document.body.appendChild(notice);
+        }
+      }
+      return null;
+    }
+  }
   function schedule() {
     if (active && !timer) timer = setTimeout(() => { timer = null; scan(); }, 300);
   }
@@ -55,12 +76,15 @@
     rec.highlights = [];
   }
   function highlightMessage(rec, level) {
-    if (rec.kind !== 'message' || rec.image) return;
-    const targets = readItem(rec.root)?.textTargets || [];
-    const colors = level === 'RED'
+    if (rec.image) return;
+    const candidates = readItem(rec.root)?.textTargets || [];
+    const targets = candidates.filter(target => !candidates.some(other => other !== target && other.contains(target)));
+    const colors = level === 'GREEN'
+      ? {background:'#f0fdf4', color:'#166534', outline:'2px solid #16a34a'}
+      : level === 'RED'
       ? {background:'#fef2f2', color:'#7f1d1d', outline:'2px solid #b91c1c'}
       : {background:'#fffbeb', color:'#78350f', outline:'2px solid #b45309'};
-    const styles = {'background-color':colors.background, color:colors.color,
+    const styles = {'background-color':colors.background, color:colors.color, display:'block',
       outline:colors.outline, 'outline-offset':'2px', 'border-radius':'8px', padding:'6px 10px'};
     rec.highlights = targets.map(target => {
       const properties = Object.keys(styles).map(property =>
@@ -97,12 +121,15 @@
       button('Quét lỗi – thử lại',() => { drop(rec); schedule(); });
     } else {
       if (result.level === 'GREEN') {
+        highlightMessage(rec,result.level);
         const badge = document.createElement('strong');
         badge.textContent = 'An toàn – chưa phát hiện dấu hiệu lừa đảo';
         badge.style.color = '#166534';
         badge.title = 'Kết quả dựa trên nội dung đã kiểm tra, không đảm bảo phát hiện mọi rủi ro.';
-        bar.style.backgroundColor = '#f0fdf4';
-        bar.style.border = '1px solid #16a34a';
+        if (!rec.highlights?.length) {
+          bar.style.backgroundColor = '#f0fdf4';
+          bar.style.border = '1px solid #16a34a';
+        }
         bar.appendChild(badge);
         button('Xem kết quả',() => send({type:'META_OPEN_EXPLANATION',result}));
       }
@@ -121,6 +148,10 @@
     }
     rec.bar = bar;
     if (rec.image) (rec.target.closest('a') || rec.target).after(bar);
+    else if (rec.highlights?.length) {
+      Object.assign(bar.style,{backgroundColor:'transparent',padding:'0',fontSize:'12px',fontWeight:'normal'});
+      rec.highlights[rec.highlights.length - 1].target.appendChild(bar);
+    }
     else rec.root.appendChild(bar);
   }
   function analysisExcerpt(text) {
