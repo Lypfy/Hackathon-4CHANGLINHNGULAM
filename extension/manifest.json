@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "AntiScam",
+  "version": "0.1.0",
+  "description": "Kiểm tra tin nhắn, link, ảnh và mã QR đáng ngờ.",
+  "permissions": ["sidePanel", "contextMenus", "storage"],
+  "host_permissions": ["http://localhost:3000/*", "https://chat.zalo.me/*"],
+  "action": {
+    "default_title": "Mở AntiScam"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/panel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://chat.zalo.me/*"],
+      "js": ["content/zaloSelectors.js", "content/zaloAutowatch.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
