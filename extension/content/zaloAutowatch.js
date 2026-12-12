@@ -6,9 +6,9 @@
   };
 
   const MAX_QUEUE = 5;
-  const MIN_INTERVAL_MS = 5000;
+  const MIN_INTERVAL_MS = 2000;
   const RISK_KEYWORDS_RE =
-    /(otp|công an|cong an|chuyển khoản|chuyen khoan|nhận thưởng|nhan thuong|việc nhẹ|viec nhe|cài app|cai app|định danh|dinh danh|vneid)/i;
+    /(otp|công an|cong an|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|nhận thưởng|nhan thuong|việc nhẹ|viec nhe|cài app|cai app|định danh|dinh danh|vneid|gấp|khẩn|chuyen gap|can gap|giấy tờ|giay to|mượn tiền|muon tien|vay tiền|vay tien|nạp thẻ|nap the|tài khoản|tai khoan|xác minh|xac minh)/i;
   const URL_RE =
     /(https?:\/\/[^\s]+|\b[a-z0-9-]+\.(com|vn|net|top|xyz|info|vip|club)(\.[a-z]{2,})?\b)/i;
   const PHONE_RE = /(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/;
@@ -49,11 +49,41 @@
     return (textEl?.textContent || node.textContent || "").trim();
   }
 
-  function attachMessageBadge(node, result) {
-    if (!result || result.level === "GREEN") return;
-    const target = node.matches(SELECTORS.messageText)
+  function getBadgeTarget(node) {
+    return node.matches(SELECTORS.messageText)
       ? node
       : node.querySelector(SELECTORS.messageText) || node;
+  }
+
+  function clearMessageStyle(node) {
+    const target = getBadgeTarget(node);
+    Object.assign(target.style, {
+      backgroundColor: "",
+      color: "",
+      border: "",
+      borderRadius: "",
+      padding: "",
+    });
+    target.removeAttribute("title");
+  }
+
+  function attachMessageBadge(node, result) {
+    if (!result) {
+      const target = getBadgeTarget(node);
+      Object.assign(target.style, {
+        backgroundColor: "#fffbeb",
+        border: "2px dashed #d97706",
+        borderRadius: "8px",
+        padding: "6px 10px",
+      });
+      target.title = "Đang kiểm tra...";
+      return;
+    }
+    if (result.level === "GREEN") {
+      clearMessageStyle(node);
+      return;
+    }
+    const target = getBadgeTarget(node);
     const isRed = result.level === "RED";
 
     Object.assign(target.style, {
@@ -88,6 +118,7 @@
       { type: "AUTOWATCH_ANALYZE", text: item.text },
       (response) => {
         if (chrome.runtime.lastError || !response?.ok || !response.result) {
+          clearMessageStyle(item.node);
           processQueue();
           return;
         }
@@ -110,8 +141,10 @@
     seenHashes.add(hash);
 
     if (queue.length >= MAX_QUEUE) {
-      queue.shift();
+      const dropped = queue.shift();
+      if (dropped) clearMessageStyle(dropped.node);
     }
+    attachMessageBadge(node, null);
     queue.push({ node, text });
     processQueue();
   }
@@ -135,14 +168,18 @@
             ? [added]
             : [...added.querySelectorAll(SELECTORS.messageItem)];
           for (const item of items) {
-            if (!observedNodes.has(item) && item.closest(SELECTORS.chatContainer)) {
+            if (
+              !observedNodes.has(item) &&
+              item.closest(SELECTORS.chatContainer)
+            ) {
               batch.push(item);
             }
           }
         }
       }
       if (batch.length > 3) {
-        batch.forEach((n) => observedNodes.add(n));
+        batch.slice(0, -8).forEach((n) => observedNodes.add(n));
+        batch.slice(-8).forEach(enqueueMessage);
         return;
       }
       batch.forEach(enqueueMessage);
