@@ -37,6 +37,7 @@ chrome.runtime = {id:"mock",async sendMessage(m) {
 }};
 chrome.storage = {local:{get(_,cb){cb({autowatchEnabled:true})}},onChanged:{addListener(){}}};
 </script>
+<script src="../extension/content/autowatchShared.js"></script>
 <script src="../extension/content/zaloSelectors.js"></script>
 <script src="../extension/content/linkWarning.js"></script>
 <script src="../extension/content/linkContext.js"></script>

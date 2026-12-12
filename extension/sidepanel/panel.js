@@ -124,6 +124,9 @@ function renderResult(result) {
   $("result-section").hidden = false;
   $("result-banner").className = `result-banner level-${level}`;
   $("result-source-tag").hidden = result.source !== "autowatch";
+  $("result-source-tag").textContent = result.platform === "meta"
+    ? "Tự phát hiện trên Facebook / Messenger"
+    : "Tự phát hiện trên Zalo";
   $("result-headline").textContent = `${meta.icon} ${headline}`;
   $("result-disclaimer").hidden = level !== "GREEN";
 
@@ -456,6 +459,38 @@ async function readPendingLink() {
 }
 
 async function init() {
+  const metaDefaults = {metaAutowatchEnabled:true, metaAutoScanImagesEnabled:true};
+  const metaSettings = await chrome.storage.local.get(metaDefaults);
+  function syncMetaSettings() {
+    $("meta-watch").checked = metaSettings.metaAutowatchEnabled;
+    $("meta-images").checked = metaSettings.metaAutoScanImagesEnabled;
+    $("meta-images").disabled = !metaSettings.metaAutowatchEnabled;
+  }
+  syncMetaSettings();
+  for (const [id,key] of [["meta-watch","metaAutowatchEnabled"],["meta-images","metaAutoScanImagesEnabled"]]) {
+    $(id).addEventListener("change", () => chrome.storage.local.set({[key]: $(id).checked}));
+  }
+  let selectedTab;
+  let displayedMeta;
+  async function syncTab(tabId) {
+    selectedTab = tabId;
+    if (displayedMeta && currentResult === displayedMeta) {
+      currentResult = null;
+      pendingSms = null;
+      $("result-section").hidden = true;
+    }
+    displayedMeta = null;
+    const key = "metaExplanation:" + tabId;
+    const saved = await chrome.storage.session.get(key);
+    if (selectedTab === tabId && saved[key]) {
+      displayedMeta = saved[key];
+      renderResult(displayedMeta);
+    }
+  }
+  const currentWindow = await chrome.windows.getCurrent();
+  chrome.tabs.onActivated.addListener(info => {
+    if (info.windowId === currentWindow.id) syncTab(info.tabId);
+  });
   const { autowatchEnabled, autoScanImagesEnabled, recipientPhonesInput } =
     await chrome.storage.local.get({
       autowatchEnabled: false,
@@ -499,8 +534,20 @@ async function init() {
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local") {
+      for (const key of Object.keys(metaDefaults)) {
+        if (key in changes) metaSettings[key] = changes[key].newValue ?? metaDefaults[key];
+      }
+      syncMetaSettings();
+    }
     if (area !== "session") return;
     if (Object.keys(changes).some(k=>k.startsWith("pendingLinkView:") && changes[k].newValue)) void readPendingLink();
+    const nextMeta = changes["metaExplanation:" + selectedTab]?.newValue;
+    if (nextMeta) {
+      displayedMeta = nextMeta;
+      renderResult(nextMeta);
+      return;
+    }
     if (changes.pendingCheck?.newValue)
       consumePendingCheck(changes.pendingCheck.newValue);
     if ("latestAutowatchResult" in changes) {
@@ -524,6 +571,8 @@ async function init() {
   else if (session.latestAutowatchResult)
     renderResult(session.latestAutowatchResult);
 
+  const [activeTab] = await chrome.tabs.query({active:true,windowId:currentWindow.id});
+  if (activeTab) await syncTab(activeTab.id);
   await pollHealth();
   setInterval(pollHealth, 15000);
 }
