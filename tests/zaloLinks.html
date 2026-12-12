@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Kiểm thử link Zalo cục bộ</title>
+<div id="messageViewContainer" data-chat-id="room">
+  <div data-testid="message-item" data-message-id="1" data-sender-id="a">
+    <span class="text">Tin nhắn thử <a href="https://a.example/" target="_blank">Một</a>
+    <a href="https://b.example/" target="_blank">Hai</a></span>
+  </div>
+</div>
+<output id="result">WAIT</output>
+<script>
+const sent = [];
+window.chrome = window.chrome || {};
+chrome.runtime = {id:"mock",async sendMessage(m) {
+  sent.push(m.type);
+  if(m.type==="ANALYZE_LINKS") return {links:m.input.urls.map((url,i)=>({
+    url,level:i?"RED":"GREEN",signals:i?["OTP_REQUEST"]:[],quotes:[],missing:[]
+  }))};
+}};
+chrome.storage = {local:{get(_,cb){cb({autowatchEnabled:true})}},onChanged:{addListener(){}}};
+</script>
+<script src="../extension/content/zaloSelectors.js"></script>
+<script src="../extension/content/linkWarning.js"></script>
+<script src="../extension/content/linkContext.js"></script>
+<script src="../extension/content/linkNavigation.js"></script>
+<script src="../extension/content/zaloAutowatch.js"></script>
+<script>
+setTimeout(()=>{
+  const ok = sent.filter(x=>x==="ANALYZE_LINKS").length===1 &&
+    document.querySelectorAll(".antiscam-link").length===1 &&
+    document.querySelector(".antiscam-link-summary")?.textContent.includes("1/2");
+  document.querySelector("#result").textContent=ok?"PASS":"FAIL "+sent.join(",");
+},300);
+</script>
+</html>
