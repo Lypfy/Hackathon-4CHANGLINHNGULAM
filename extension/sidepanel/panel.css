@@ -290,6 +290,24 @@ textarea:focus {
   font-weight: 600;
 }
 
+#alert-confirmation {
+  box-sizing: border-box;
+  width: min(100% - 24px, 440px);
+  padding: 20px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+}
+
+#alert-confirmation::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .sms-status-box a {
   color: var(--primary);
   font-weight: 700;

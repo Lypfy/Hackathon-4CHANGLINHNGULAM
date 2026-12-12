@@ -1,11 +1,5 @@
-const API_BASE = "http://localhost:3000";
-const API_KEY = "dev-local-key";
-// shortcut: mock mode enabled until TV1 backend on port 3000 (/api/analyze) is ready
-const USE_MOCK = true;
-
-const FALLBACK_RELATIVE = { name: "Người thân", phone: "0900000000" };
-const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const { baseUrl: API_BASE, apiKey: API_KEY, maxImageBytes: MAX_IMAGE_BYTES } = globalThis.antiScamApi;
+const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg"]);
 const LEVEL_META = {
   RED: { icon: "⛔", headline: "Nguy hiểm – đừng làm theo" },
   YELLOW: {
@@ -19,6 +13,8 @@ const $ = (id) => document.getElementById(id);
 let currentImageBase64 = null;
 let currentResult = null;
 let isAnalyzing = false;
+let pendingSms = null;
+let isAlerting = false;
 
 function showNotice(msg = "") {
   $("input-notice").textContent = msg;
@@ -35,9 +31,9 @@ function setImagePreview(dataUri = null) {
 function loadImageFile(file) {
   if (!file) return;
   if (!ALLOWED_IMAGE_MIMES.has(file.type))
-    return showNotice("Chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP.");
+    return showNotice("Chỉ hỗ trợ ảnh PNG hoặc JPEG.");
   if (file.size === 0 || file.size > MAX_IMAGE_BYTES)
-    return showNotice("Ảnh không hợp lệ hoặc vượt quá 10 MB.");
+    return showNotice("Ảnh không hợp lệ hoặc vượt quá 5 MB.");
   const reader = new FileReader();
   reader.onload = () => {
     setImagePreview(String(reader.result));
@@ -47,7 +43,7 @@ function loadImageFile(file) {
   reader.readAsDataURL(file);
 }
 
-async function api(path, body, timeoutMs = 20000) {
+async function api(path, body, timeoutMs = 40000) {
   const res = await fetch(`${API_BASE}${path}`, {
     method: body ? "POST" : "GET",
     headers: {
@@ -66,24 +62,36 @@ async function api(path, body, timeoutMs = 20000) {
 
 function renderSmsStatus(sms) {
   const box = $("sms-status-box");
-  if (!sms || sms.status === "not_needed") {
-    box.hidden = true;
-    box.textContent = "";
-    return;
-  }
-  box.hidden = false;
-  box.innerHTML = "";
-  if (sms.status === "sent") {
+  box.replaceChildren();
+  box.hidden = !sms || sms.status === "not_needed";
+  if (box.hidden) return;
+  if (sms.status === "sent" || sms.status === "delivered") {
     box.textContent = `Đã gửi tin nhắn báo cho ${sms.recipients || 1} người thân.`;
     return;
   }
-  const tel = document.createElement("a");
-  tel.href = `tel:${FALLBACK_RELATIVE.phone}`;
-  tel.textContent = FALLBACK_RELATIVE.phone;
-  box.append(
-    `Chưa báo được cho người thân – hãy gọi: ${FALLBACK_RELATIVE.name} `,
-    tel,
-  );
+  if (sms.status === "pending") {
+    box.textContent = "Đã tiếp nhận yêu cầu. Đang chờ xác nhận gửi SMS.";
+    return;
+  }
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "Sao chép cảnh báo";
+  copy.addEventListener("click", async () => {
+    const summary = [currentResult?.headline, ...(currentResult?.advice ?? [])].filter(Boolean).join("\n");
+    try {
+      await navigator.clipboard.writeText(summary);
+      copy.textContent = "Đã sao chép cảnh báo";
+    } catch {
+      showNotice("Chưa sao chép được. Hãy đọc lại cảnh báo cho người thân.");
+    }
+  });
+  const message = {
+    timeout: "Chưa xác nhận được trạng thái SMS.",
+    partial_success: "Một số người nhận chưa được xác nhận đã gửi.",
+    duplicate: "Cảnh báo này vừa được yêu cầu gửi.",
+    rate_limited: "Đã đạt giới hạn gửi cảnh báo. Hãy thử lại sau.",
+  }[sms.status] || "Chưa báo được cho người thân.";
+  box.append(message + " ", copy);
 }
 
 function renderList(secId, listId, items, fillFn) {
@@ -101,6 +109,8 @@ function renderList(secId, listId, items, fillFn) {
 
 function renderResult(result) {
   currentResult = result;
+  pendingSms = null;
+  $("alert-family-btn").textContent = "HỎI NGƯỜI THÂN";
   const level = LEVEL_META[result.level] ? result.level : "YELLOW";
   const meta = LEVEL_META[level];
   const headline =
@@ -161,79 +171,6 @@ function renderResult(result) {
   );
 }
 
-function buildMockResult(payload) {
-  const raw = `${payload.text || ""} ${payload.url || ""}`.toLowerCase();
-  if (
-    /(xacminh|vietcombank|vneid|cong an|công an|otp|\.top|\.xyz)/i.test(raw)
-  ) {
-    return {
-      requestId: `mock-${Date.now()}`,
-      level: "RED",
-      headline: LEVEL_META.RED.headline,
-      reasons: [
-        {
-          code: "URL_BRAND_IN_SUBDOMAIN",
-          severity: "critical",
-          title: "Đường link hoặc nội dung có dấu hiệu giả mạo tổ chức uy tín",
-          evidence: (payload.url || payload.text || "").slice(0, 120),
-        },
-      ],
-      advice: [
-        "Không bấm vào đường link và không cài thêm ứng dụng lạ.",
-        "Không đọc mã OTP hay chuyển tiền theo yêu cầu.",
-        "Gọi điện trực tiếp cho người thân để kiểm tra.",
-      ],
-      citations: [
-        {
-          title: "Cảnh báo thủ đoạn giả mạo ngân hàng",
-          source: "NCSC Việt Nam",
-          url: "https://khonggianmang.vn",
-        },
-      ],
-      qr: null,
-      sms: { triggered: true, status: "sent", recipients: 1 },
-    };
-  }
-  if (
-    payload.imageBase64 ||
-    /(chuyển khoản|biên lai|stk|số tài khoản|nhận thưởng|trả tiền)/i.test(raw)
-  ) {
-    return {
-      requestId: `mock-${Date.now()}`,
-      level: "YELLOW",
-      headline: LEVEL_META.YELLOW.headline,
-      reasons: [
-        {
-          code: "RECEIPT_UNVERIFIABLE",
-          severity: "warning",
-          title:
-            "Ảnh biên lai hoặc tin nhắn chuyển tiền không thể tự chứng minh tiền đã về",
-          evidence: "Cần mở trực tiếp app ngân hàng để kiểm tra số dư.",
-        },
-      ],
-      advice: [
-        "Kiểm tra số dư trực tiếp trên ứng dụng ngân hàng của bạn.",
-        "Gọi điện thoại trực tiếp cho người gửi để xác nhận.",
-      ],
-      citations: [],
-      qr: null,
-      sms: { triggered: false, status: "not_needed", recipients: 0 },
-    };
-  }
-  return {
-    requestId: `mock-${Date.now()}`,
-    level: "GREEN",
-    headline: LEVEL_META.GREEN.headline,
-    reasons: [],
-    advice: [
-      "Vẫn nên cảnh giác nếu có yêu cầu chuyển tiền hoặc cung cấp mã OTP.",
-    ],
-    citations: [],
-    qr: null,
-    sms: { triggered: false, status: "not_needed", recipients: 0 },
-  };
-}
-
 async function runAnalyze(payload = {}) {
   if (isAnalyzing) return;
   const text = (payload.text ?? $("check-input").value).trim();
@@ -252,17 +189,13 @@ async function runAnalyze(payload = {}) {
   $("loading-section").hidden = false;
 
   const body = {
-    source: "sidepanel",
+    source: payload.source === "contextmenu" ? "contextmenu" : "sidepanel",
     ...(text && { text }),
     ...(url && { url }),
     ...(imageBase64 && { imageBase64 }),
   };
   try {
-    const result = USE_MOCK
-      ? await new Promise((r) =>
-          setTimeout(() => r(buildMockResult(body)), 350),
-        )
-      : await api("/api/analyze", body);
+    const result = await api("/api/analyze", body);
     renderResult(result);
   } catch (err) {
     showNotice(
@@ -277,17 +210,44 @@ async function runAnalyze(payload = {}) {
   }
 }
 
+function confirmAlert(result) {
+  const dialog = $("alert-confirmation");
+  $("alert-confirmation-summary").textContent = [result.headline, result.scenario?.name].filter(Boolean).join(" · ");
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "send"), { once: true });
+  });
+}
+
 async function sendManualAlert() {
-  if (!currentResult?.requestId) return;
+  if (!currentResult?.requestId || isAlerting) return;
+  const result = currentResult;
+  const active = () => currentResult === result;
+  const requestId = result.requestId;
+  isAlerting = true;
   $("alert-family-btn").disabled = true;
   try {
-    const sms = USE_MOCK
-      ? { triggered: true, status: "sent", recipients: 1 }
-      : await api("/api/alert", { requestId: currentResult.requestId, confirmed: true }, 12000);
-    renderSmsStatus(sms);
+    if (!pendingSms) {
+      if (!await confirmAlert(result) || !active()) return;
+      const sms = await api("/api/alert", { requestId, confirmed: true }, 12000);
+      if (!active()) return;
+      renderSmsStatus(sms);
+      if (sms.status !== "pending") return;
+      pendingSms = sms;
+      $("alert-family-btn").textContent = "KIỂM TRA TRẠNG THÁI";
+    }
+    const status = await api(`/api/alert/${encodeURIComponent(requestId)}`, null, 12000);
+    if (!active() || status.status === "unknown") return;
+    renderSmsStatus({ ...pendingSms, ...status });
+    if (status.status !== "pending") {
+      pendingSms = null;
+      $("alert-family-btn").textContent = "HỎI NGƯỜI THÂN";
+    }
   } catch {
-    renderSmsStatus({ status: "failed" });
+    if (active() && !pendingSms) renderSmsStatus({ status: "failed" });
   } finally {
+    isAlerting = false;
     $("alert-family-btn").disabled = false;
   }
 }
@@ -295,20 +255,12 @@ async function sendManualAlert() {
 async function pollHealth() {
   const srv = $("status-server");
   const sms = $("status-sms");
-  if (USE_MOCK) {
-    $("mock-badge").hidden = false;
-    srv.textContent = "Máy chủ: Chế độ thử";
-    srv.className = "status-pill status-warn";
-    sms.textContent = "Báo tin: Sẵn sàng (thử)";
-    sms.className = "status-pill status-warn";
-    return;
-  }
   try {
     const data = await api("/api/health", null, 4000);
     srv.textContent = data.ok ? "Máy chủ: Sẵn sàng" : "Máy chủ: Có lỗi";
     srv.className = `status-pill ${data.ok ? "status-ok" : "status-error"}`;
     sms.textContent =
-      data.device === "online" ? "Báo tin: Sẵn sàng" : "Báo tin: Ngoại tuyến";
+      data.device === "online" ? "Báo tin: Đã cấu hình" : "Báo tin: Chưa cấu hình";
     sms.className = `status-pill ${data.device === "online" ? "status-ok" : "status-warn"}`;
   } catch {
     srv.textContent = "Máy chủ: Chưa kết nối";
@@ -324,12 +276,12 @@ async function consumePendingCheck(pending) {
   if (pending.notice) return showNotice(pending.notice);
   $("check-input").value = pending.text || pending.url || "";
   setImagePreview(pending.imageBase64 || null);
-  await runAnalyze(pending);
+  await runAnalyze({ ...pending, source: "contextmenu" });
 }
 
 async function init() {
   const { autowatchEnabled } = await chrome.storage.local.get({
-    autowatchEnabled: true,
+    autowatchEnabled: false,
   });
   $("autowatch-toggle").checked = Boolean(autowatchEnabled);
   $("autowatch-toggle").addEventListener("change", (e) =>

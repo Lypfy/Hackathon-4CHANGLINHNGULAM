@@ -15,7 +15,7 @@
   const STK_RE =
     /(?:stk|số tài khoản|so tai khoan|ck|chuyển khoản|chuyen khoan)[^\d]{0,20}\d{8,19}\b|\b\d{8,19}[^\d]{0,20}(?:stk|số tài khoản|so tai khoan|ck|chuyển khoản|chuyen khoan)/i;
 
-  let autowatchEnabled = true;
+  let autowatchEnabled = false;
   let lastRequestAt = 0;
   let queueTimer = null;
   const queue = [];
@@ -151,7 +151,7 @@
     observer.observe(document.body, { childList: true, subtree: true });
   }
 
-  chrome.storage.local.get({ autowatchEnabled: true }, (data) => {
+  chrome.storage.local.get({ autowatchEnabled: false }, (data) => {
     autowatchEnabled = Boolean(data.autowatchEnabled);
   });
 

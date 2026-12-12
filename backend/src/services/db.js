@@ -43,7 +43,10 @@ export async function checkDbHealth() {
 
 /** @typedef {{ id: number | string, type: string, value: string, note: string | null }} BlacklistHit */
 
-/** @returns {Promise<BlacklistHit[]>} */
+/**
+ * @param {{ domains?: string[], phones?: string[], accounts?: string[] }} [input]
+ * @returns {Promise<BlacklistHit[]>}
+ */
 export async function checkBlacklist({ domains = [], phones = [], accounts = [] } = {}) {
   const normalizeDomain = value => value.toLowerCase().replace(/\.$/, '');
   const candidates = [];
@@ -76,6 +79,7 @@ export async function checkBlacklist({ domains = [], phones = [], accounts = [] 
   return result.recordset;
 }
 
+/** @param {{requestId: string, source: string, level: string, scenarioId?: string | null, contentHash: string}} entry */
 export async function logCheck({ requestId, source, level, scenarioId = null, contentHash }) {
   if (typeof contentHash !== 'string' || !/^[a-f0-9]{64}$/i.test(contentHash)) {
     throw new TypeError('contentHash must be a SHA-256 hex digest.');
