@@ -2,6 +2,7 @@
 // Ưu tiên thuộc tính ổn định / cấu trúc thay vì class hash.
 window.ZALO_SELECTORS = {
   chatContainer: "#messageViewContainer",
-  messageItem: "[data-id^='div_ReceivedMsg'], .chat-message:not([data-id^='div_SentMsg']):not(.me), [data-testid='message-item']:not(.me)",
+  messageItem:
+    "[data-id^='div_ReceivedMsg'], [data-id^='div_LastReceivedMsg'], .chat-message:not([data-id^='div_SentMsg']):not(.me), [data-testid='message-item']:not(.me)",
   messageText: "[data-id='div_ReceivedMsg_Text'], .text, [data-testid='message-text']",
 };

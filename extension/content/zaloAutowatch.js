@@ -2,7 +2,7 @@
   const SELECTORS = window.ZALO_SELECTORS || {
     chatContainer: "#messageViewContainer",
     messageItem:
-      "[data-id^='div_ReceivedMsg'], .chat-message:not([data-id^='div_SentMsg']):not(.me)",
+      "[data-id^='div_ReceivedMsg'], [data-id^='div_LastReceivedMsg'], .chat-message:not([data-id^='div_SentMsg']):not(.me)",
     messageText: "[data-id='div_ReceivedMsg_Text'], .text",
   };
 
@@ -155,6 +155,7 @@
       color: isRed ? "#7f1d1d" : isNeutral ? "#1d4ed8" : "#78350f",
       cursor: "pointer",
     });
+    btn.addEventListener("mousedown", (e) => e.stopPropagation());
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -215,9 +216,16 @@
     target.appendChild(btn);
   }
 
+  function isExcludedImage(img) {
+    const excluded = img.closest(EXCLUDED_IMG_ANCESTOR);
+    if (!excluded) return false;
+    const photo = img.closest("[data-id='div_ReceivedMsg_Photo'], [data-id='div_LastReceivedMsg_Photo']");
+    return !photo || photo.contains(excluded);
+  }
+
   function isContentImage(img) {
     if (!(img instanceof HTMLImageElement)) return false;
-    if (img.closest(EXCLUDED_IMG_ANCESTOR)) return false;
+    if (isExcludedImage(img)) return false;
     const src = img.currentSrc || img.src || "";
     if (!src || src.startsWith("data:image/svg")) return false;
     const w = img.naturalWidth || img.width || 0;
@@ -260,18 +268,28 @@
   }
 
   function getOrCreateImageBar(img) {
-    const anchor = img.closest("a, picture") || img;
-    const next = anchor.nextElementSibling;
-    if (next && next.classList.contains("antiscam-img-bar")) return next;
+    const container = img.parentElement;
+    if (!container) return document.createElement("div");
+    if (getComputedStyle(container).position === "static") {
+      container.style.position = "relative";
+    }
+    const existing = [...container.children].find((el) =>
+      el.classList.contains("antiscam-img-bar"),
+    );
+    if (existing) return existing;
     const bar = document.createElement("div");
     bar.className = "antiscam-img-bar";
     Object.assign(bar.style, {
+      position: "absolute",
+      left: "8px",
+      bottom: "8px",
+      zIndex: "20",
       display: "block",
       boxSizing: "border-box",
-      maxWidth: "100%",
-      marginTop: "6px",
+      maxWidth: "calc(100% - 16px)",
+      pointerEvents: "auto",
     });
-    anchor.insertAdjacentElement("afterend", bar);
+    container.appendChild(bar);
     return bar;
   }
 
@@ -279,11 +297,10 @@
     img.style.outline = "";
     img.style.outlineOffset = "";
     img.style.borderRadius = "";
-    const anchor = img.closest("a, picture") || img;
-    const next = anchor.nextElementSibling;
-    if (next && next.classList.contains("antiscam-img-bar")) {
-      next.remove();
-    }
+    const container = img.parentElement;
+    container
+      ?.querySelectorAll(":scope > .antiscam-img-bar")
+      .forEach((el) => el.remove());
   }
 
   function renderManualImageButton(img) {
@@ -440,19 +457,29 @@
     flushImageQueue();
   }
 
+  function inspectSingleImage(img, forceRefresh = false) {
+    if (!(img instanceof HTMLImageElement)) return;
+    if (isExcludedImage(img)) return;
+    if (!forceRefresh && observedImages.has(img)) return;
+    if (isContentImage(img)) {
+      observedImages.add(img);
+      handleReadyImage(img);
+      return;
+    }
+    if (!img.dataset.antiscamLoadBound) {
+      img.dataset.antiscamLoadBound = "1";
+      img.addEventListener("load", () => {
+        if (isContentImage(img)) {
+          observedImages.add(img);
+          handleReadyImage(img);
+        }
+      });
+    }
+  }
+
   function inspectMessageImages(node, { forceRefresh = false } = {}) {
     if (!autowatchEnabled || !(node instanceof Element)) return;
-    const imgs = node.querySelectorAll("img");
-    imgs.forEach((img) => {
-      if (img.closest(EXCLUDED_IMG_ANCESTOR)) return;
-      if (!forceRefresh && observedImages.has(img)) return;
-      observedImages.add(img);
-      if (img.complete && (img.naturalWidth > 0 || img.width >= MIN_CONTENT_IMG_PX)) {
-        handleReadyImage(img);
-      } else {
-        img.addEventListener("load", () => handleReadyImage(img), { once: true });
-      }
-    });
+    node.querySelectorAll("img").forEach((img) => inspectSingleImage(img, forceRefresh));
   }
 
   function scheduleFlush(delayMs = DEBOUNCE_MS) {
@@ -658,6 +685,13 @@
 
       const batch = [];
       for (const mutation of mutations) {
+        if (mutation.type === "attributes" && mutation.target instanceof HTMLImageElement) {
+          const img = mutation.target;
+          if (img.closest(SELECTORS.chatContainer) && img.closest(SELECTORS.messageItem)) {
+            inspectSingleImage(img, true);
+          }
+          continue;
+        }
         for (const added of mutation.addedNodes) {
           if (!(added instanceof Element)) continue;
           if (
@@ -713,7 +747,12 @@
       }
     });
 
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src"],
+    });
   }
 
   chrome.storage.local.get(

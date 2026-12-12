@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Kiểm thử nút kiểm tra ảnh Zalo</title>
+<div id="messageViewContainer" class="with-avatar">
+  <div data-id="div_ReceivedMsg_Photo">
+    <div id="photo"><img width="170" height="368" src="about:blank"></div>
+    <div class="reaction"><img width="100" height="100" src="about:blank"></div>
+  </div>
+  <div data-id="div_ReceivedMsg_Text" class="emoji"><img width="100" height="100" src="about:blank"></div>
+</div>
+<output id="result">PENDING</output>
+<script>
+  chrome.runtime = { id: "test" };
+  chrome.storage = {
+    local: { get(defaults, callback) { callback({ ...defaults, autowatchEnabled: true }); } },
+    onChanged: { addListener() {} }
+  };
+</script>
+<script src="../extension/content/zaloSelectors.js"></script>
+<script src="../extension/content/zaloAutowatch.js"></script>
+<script>
+  const buttons = document.querySelectorAll(".antiscam-img-bar button");
+  document.querySelector("#result").textContent =
+    buttons.length === 1 && buttons[0].closest("#photo") && buttons[0].textContent === "Kiểm tra ảnh / QR"
+      ? "PASS" : "FAIL";
+</script>
