@@ -1,5 +1,5 @@
-import express from "express";
-import scans from "./routes/scans.js";
+import express, { type NextFunction, type Request, type Response } from "express";
+import scans from "./routes/analyze.ts";
 
 export function createApp() {
   const app = express();
@@ -9,15 +9,15 @@ export function createApp() {
   app.use("/api/v1/scans", scans);
 
   app.use((_request, response) => response.status(404).json({ detail: "Không tìm thấy API." }));
-  app.use((error, _request, response, next) => {
+  app.use((error: { type?: string; status?: number } | undefined, _request: Request, response: Response, next: NextFunction) => {
     if (response.headersSent) return next(error);
-    if (error.type === "entity.parse.failed") {
+    if (error?.type === "entity.parse.failed") {
       return response.status(400).json({ detail: "JSON không hợp lệ." });
     }
-    if (error.type === "entity.too.large") {
+    if (error?.type === "entity.too.large") {
       return response.status(413).json({ detail: "Nội dung gửi lên quá lớn." });
     }
-    if (error.status >= 400 && error.status < 500) {
+    if (typeof error?.status === "number" && error.status >= 400 && error.status < 500) {
       return response.status(error.status).json({ detail: "Không đọc được nội dung gửi lên." });
     }
     console.error(error);

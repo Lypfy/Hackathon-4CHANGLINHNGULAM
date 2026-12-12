@@ -58,3 +58,34 @@ export async function quickScan(): Promise<ScanResult> {
   if (!isScanResult(result)) throw new Error("Backend trả về kết quả không hợp lệ.");
   return result;
 }
+
+export async function scanImage(file: File): Promise<ScanResult> {
+  if (!["image/png", "image/jpeg"].includes(file.type)) {
+    throw new Error("Chọn ảnh PNG hoặc JPEG.");
+  }
+  if (!file.size || file.size > 5 * 1024 * 1024) {
+    throw new Error("Ảnh phải có dữ liệu và không vượt quá 5 MB.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/image`, {
+      method: "POST",
+      headers: { "Content-Type": file.type },
+      body: file,
+      signal: AbortSignal.timeout(45000),
+    });
+  } catch {
+    throw new Error("Chưa quét được ảnh. Kiểm tra backend hoặc thử ảnh nhỏ hơn.");
+  }
+
+  const result: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (typeof result === "object" && result !== null && "detail" in result && typeof result.detail === "string") {
+      throw new Error(result.detail);
+    }
+    throw new Error("Backend chưa quét được ảnh.");
+  }
+  if (!isScanResult(result)) throw new Error("Backend trả về kết quả không hợp lệ.");
+  return result;
+}

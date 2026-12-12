@@ -5,8 +5,8 @@ Dự án Nhánh 2 – Anti-Scam. Tiện ích Chrome giúp cha mẹ kiểm tra n�
 | Thành phần | Công nghệ đã chốt | Trạng thái |
 | --- | --- | --- |
 | [Extension](extension/) | Chrome Manifest V3, WXT, TypeScript, React, Tailwind CSS | Popup Quét nhanh hoạt động. Theo dõi Zalo Web mặc định tắt và Side Panel là các bước tiếp theo. |
-| [Backend](backend/) | Node.js 22.12+, Express 5 và JavaScript ES modules | API quét văn bản theo luật đã chạy. Gemini 3.1 Flash-Lite và kiểm tra URL chi tiết chưa được tích hợp. |
-| Ảnh và QR | Dự kiến dùng Tesseract.js cho OCR tiếng Việt và jsQR để đọc QR | Ưu tiên giải mã QR và đối chiếu VietQR trước, sau đó thêm OCR biên lai. |
+| [Backend](backend/) | Node.js 22.12+, Express 5 và TypeScript | API quét văn bản theo luật đã chạy. Gemini 3.1 Flash-Lite và kiểm tra URL chi tiết chưa được tích hợp. |
+| Ảnh và QR | Jimp, jsQR và Tesseract.js với dữ liệu tiếng Việt cài qua npm | Popup quét PNG/JPEG, phân biệt link và VietQR, đọc chữ nếu không thấy QR. |
 | [Kho tri thức](backend/db/schema.sql) | SQL Server 2025, `VECTOR(768)`, truy xuất cosine | Đã có schema. Chưa có dữ liệu, script nhập hoặc API truy xuất. |
 | SMS | TextBee REST API, Android và SIM | Có cấu hình mẫu. Phần gửi và theo dõi trạng thái chưa kết nối. Người dùng phải xác nhận gửi. |
 
@@ -39,10 +39,8 @@ npm.cmd run build
 
 Mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** rồi trỏ tới `extension/.output/chrome-mv3/`. Bôi đen một đoạn văn trên trang web và bấm **Quét nhanh**. Chạy `npm.cmd run typecheck` để kiểm tra TypeScript.
 
+Để thử ảnh, chọn **Quét ảnh hoặc mã QR** trong popup và tải ảnh PNG/JPEG tối đa 5 MB, tối đa 8 triệu pixel. Có thể dùng [mã QR thử](samples/qr-url.png). Mã QR được đọc tại backend, không tự mở link. Nếu không thấy QR, backend đọc chữ tiếng Việt; dữ liệu OCR được cài cùng `npm ci` và không phải tải khi quét.
+
 Khi triển khai các tích hợp, dùng [mẫu cấu hình backend](backend/.env.example) để tạo file `backend/.env` trên máy. Giữ API key, mật khẩu và số điện thoại thật ngoài Git.
 
-Chạy kiểm thử từ thư mục `backend/`:
-
-```powershell
-npm.cmd test
-```
+Sau khi đã cài dependency trong `backend/` và `extension/`, có thể dùng `npm.cmd run dev` ở gốc repo để chạy backend. Trong terminal khác, dùng `npm.cmd test` để kiểm tra API, `npm.cmd run typecheck` để kiểm tra cả backend và extension, hoặc `npm.cmd run build` để build extension.

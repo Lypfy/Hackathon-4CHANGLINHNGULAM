@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { quickScan, type Risk, type ScanResult } from "../../features/scanning/quick-scan";
+import { quickScan, scanImage, type Risk, type ScanResult } from "../../features/scanning/quick-scan";
 
 const presentation: Record<Risk, { label: string; color: string }> = {
   red: { label: "Đỏ · Có dấu hiệu rủi ro cao", color: "border-red-200 bg-red-50 text-red-900" },
@@ -15,10 +15,10 @@ type ScanState =
 export default function App() {
   const [state, setState] = useState<ScanState>({ status: "idle" });
 
-  async function scan() {
+  async function scan(run: () => Promise<ScanResult>) {
     setState({ status: "loading" });
     try {
-      setState({ status: "success", result: await quickScan() });
+      setState({ status: "success", result: await run() });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Chưa quét được nội dung.";
       setState({ status: "error", message });
@@ -33,12 +33,25 @@ export default function App() {
       </p>
       <button
         type="button"
-        onClick={() => void scan()}
+        onClick={() => void scan(quickScan)}
         disabled={state.status === "loading"}
         className="mt-4 w-full rounded-lg bg-slate-900 px-4 py-2.5 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800 disabled:cursor-wait disabled:opacity-60"
       >
         Quét nhanh
       </button>
+      <label htmlFor="scan-image" className="mt-4 block text-sm font-semibold">Quét ảnh hoặc mã QR</label>
+      <input
+        id="scan-image"
+        type="file"
+        accept="image/png,image/jpeg"
+        disabled={state.status === "loading"}
+        className="mt-1 block w-full text-sm file:mr-2 file:rounded-md file:border-0 file:bg-slate-200 file:px-3 file:py-2"
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void scan(() => scanImage(file));
+        }}
+      />
       <div aria-live="polite" aria-atomic="true">
         {state.status === "loading" && <p className="mt-3 text-sm">Đang quét…</p>}
         {state.status === "error" && <p className="mt-3 text-sm text-red-800">{state.message}</p>}

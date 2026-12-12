@@ -1,0 +1,11 @@
+{
+  "name": "family-anti-scam",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix backend run dev",
+    "dev:extension": "npm --prefix extension run dev",
+    "build": "npm --prefix extension run build",
+    "test": "npm --prefix backend test",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix extension run typecheck"
+  }
+}
