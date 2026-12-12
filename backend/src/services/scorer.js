@@ -1,4 +1,9 @@
 // @ts-check
+import scenarios from "../../data/scenarios.json" with { type: "json" };
+
+/** @typedef {import("../types/analysis.js").Reason} Reason */
+/** @typedef {import("../types/analysis.js").Level} Level */
+
 /** @type {Array<[string[], string]>} */
 const rules = [
   [["otp", "mật khẩu"], "Có nhắc tới mã OTP hoặc mật khẩu."],
@@ -31,5 +36,107 @@ export function assess(text) {
     risk: "green",
     signals,
     action: "Chưa thấy dấu hiệu từ các luật hiện có. Hãy xác minh yêu cầu bất thường.",
+  };
+}
+
+const severityRank = { info: 0, warning: 1, critical: 2 };
+const messages = {
+  RED: {
+    headline: "Nguy hiểm – đừng làm theo",
+    action: "Dừng thao tác. Hãy liên hệ người thân hoặc đơn vị liên quan qua số bạn đã biết.",
+  },
+  YELLOW: {
+    headline: "Đáng ngờ hoặc chưa đủ thông tin – hãy xác minh",
+    action: "Xác minh qua kênh chính thức trước khi tiếp tục.",
+  },
+  GREEN: {
+    headline: "Chưa thấy dấu hiệu lừa đảo",
+    action: "Kết quả không đảm bảo 100%",
+  },
+};
+const receiptAdvice = "Kiểm tra trực tiếp trong ứng dụng ngân hàng để xác nhận tiền đã về.";
+
+/** @param {import("../types/analysis.js").BlacklistHit} hit @returns {Reason} */
+function blacklistReason(hit) {
+  if ("code" in hit) return { ...hit, severity: "critical" };
+  const labels = { domain: "Tên miền", phone: "Số điện thoại", account: "Số tài khoản" };
+  const value = hit.value.trim();
+  const evidence = hit.type === "domain" ? value : `****${value.length > 4 ? value.slice(-4) : ""}`;
+  return {
+    code: `BLACKLIST_${hit.type.toUpperCase()}`,
+    severity: "critical",
+    message: `${labels[hit.type]} trùng với danh sách chặn.`,
+    evidence,
+  };
+}
+
+/** @param {Reason[]} reasons */
+function uniqueReasons(reasons) {
+  /** @type {Map<string, Reason>} */
+  const unique = new Map();
+  for (const reason of reasons) {
+    const key = JSON.stringify([reason.code, reason.evidence ?? ""]);
+    const previous = unique.get(key);
+    if (!previous || severityRank[reason.severity] > severityRank[previous.severity]) {
+      unique.set(key, reason);
+    }
+  }
+  return [...unique.values()];
+}
+
+/**
+ * @param {import("../types/analysis.js").ScoreInput} input
+ * @returns {import("../types/analysis.js").ScoreResult}
+ */
+export function score({ urlReports = [], qrReport, aiReport, blacklistHits = [], coverage = {}, source }) {
+  const verdict = aiReport?.level ?? aiReport?.risk?.toUpperCase();
+  const aiAvailable = coverage.ai === "ok" && (verdict === "RED" || verdict === "YELLOW" || verdict === "GREEN");
+  const confidence = aiReport?.confidence;
+  const threshold = source === "autowatch" ? 0.85 : 0.70;
+  const aiRed = aiAvailable && verdict === "RED" &&
+    typeof confidence === "number" && confidence >= threshold && confidence <= 1;
+  const isReceipt = aiReport?.isReceipt === true;
+
+  /** @type {Reason[]} */
+  const signals = [
+    ...urlReports.flatMap(report => report.reasons),
+    ...(qrReport?.reasons ?? []),
+    ...blacklistHits.map(blacklistReason),
+  ];
+  if (!aiAvailable) {
+    signals.push({ code: "AI_UNAVAILABLE", severity: "warning", message: "Chưa có kết quả phân tích AI." });
+  } else if (aiRed) {
+    signals.push({ code: "AI_HIGH_RISK", severity: "info", message: "AI đánh giá rủi ro cao và đạt ngưỡng tin cậy." });
+  } else if (verdict === "RED" || verdict === "YELLOW") {
+    signals.push({ code: "AI_REVIEW_NEEDED", severity: "warning", message: "AI phát hiện dấu hiệu cần xác minh thêm." });
+  }
+  if (coverage.url === "error") {
+    signals.push({ code: "URL_UNAVAILABLE", severity: "warning", message: "Chưa hoàn tất kiểm tra đường link." });
+  }
+  if (coverage.qr === "error") {
+    signals.push({ code: "QR_UNAVAILABLE", severity: "warning", message: "Chưa hoàn tất kiểm tra mã QR." });
+  }
+  if (isReceipt) {
+    signals.push({ code: "RECEIPT_UNVERIFIABLE", severity: "warning", message: "Ảnh biên lai không chứng minh tiền đã về." });
+  }
+
+  const reasons = uniqueReasons(signals);
+  /** @type {Level} */
+  let level = "GREEN";
+  if (reasons.some(reason => reason.severity === "critical") || aiRed) {
+    level = "RED";
+  } else if (reasons.some(reason => reason.severity === "warning")) {
+    level = "YELLOW";
+  }
+
+  const { headline, action } = messages[level];
+  const scenario = aiAvailable && scenarios.find(item => item.id === aiReport?.scenarioId);
+  return {
+    level,
+    headline,
+    reasons,
+    advice: isReceipt ? [action, receiptAdvice] : [action],
+    scenario: scenario ? { id: scenario.id, name: scenario.name } : null,
+    speechText: `${headline}. ${action.replace(/\.$/, "")}.`,
   };
 }
