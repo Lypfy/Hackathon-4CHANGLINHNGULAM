@@ -106,7 +106,37 @@ async function analyzeForAutowatch(text) {
   return response.json();
 }
 
+async function saveAutowatchResult(result) {
+  if (result?.level !== "RED" && result?.level !== "YELLOW") return;
+  if (result.level === "YELLOW") {
+    const { latestAutowatchResult: prev } = await chrome.storage.session.get(
+      "latestAutowatchResult",
+    );
+    if (prev?.level === "RED") return;
+  }
+  await chrome.storage.session.set({
+    latestAutowatchResult: {
+      ...result,
+      source: "autowatch",
+      receivedAt: Date.now(),
+    },
+  });
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "AUTOWATCH_RESET") {
+    chrome.storage.session
+      .remove("latestAutowatchResult")
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === "AUTOWATCH_RESTORE" && message.result) {
+    saveAutowatchResult(message.result)
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (
     message?.type !== "AUTOWATCH_ANALYZE" ||
     typeof message.text !== "string"
@@ -116,14 +146,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   analyzeForAutowatch(message.text)
     .then(async (result) => {
-      if (result?.level === "RED") {
-        await chrome.storage.session.set({
-          latestAutowatchResult: {
-            ...result,
-            source: "autowatch",
-            receivedAt: Date.now(),
-          },
-        });
+      if (message.commit !== false) {
+        await saveAutowatchResult(result);
       }
       sendResponse({ ok: true, result });
     })

@@ -310,8 +310,15 @@ async function init() {
     if (area !== "session") return;
     if (changes.pendingCheck?.newValue)
       consumePendingCheck(changes.pendingCheck.newValue);
-    if (changes.latestAutowatchResult?.newValue)
-      renderResult(changes.latestAutowatchResult.newValue);
+    if ("latestAutowatchResult" in changes) {
+      const next = changes.latestAutowatchResult.newValue;
+      if (next) renderResult(next);
+      else if (currentResult?.source === "autowatch") {
+        currentResult = null;
+        pendingSms = null;
+        $("result-section").hidden = true;
+      }
+    }
   });
 
   const session = await chrome.storage.session.get([
