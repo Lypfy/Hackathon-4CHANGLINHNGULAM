@@ -17,13 +17,39 @@ const offlineDeps = {
 };
 
 test("ordinary reminders stay GREEN while mixed dangerous requests still trigger RED", async () => {
-  for (const text of ["Đừng gữi OTP nha", "Không chia sẻ mật khẩu cho người lạ.", "Chiều nay mình gặp ở thư viện nhé."]) {
+  for (const text of ["Đừng gữi OTP nha", "Không chia sẻ mật khẩu cho người lạ.", "Chiều nay mình gặp ở thư viện nhé.", "đi gấp nha bạn", "Gọi lại cho mình gấp nhé."]) {
     const result = await runAnalysis({ source: "sidepanel", text }, offlineDeps);
     assert.equal(result.level, "GREEN", text);
     assert.deepEqual(result.reasons, [], text);
   }
   const mixed = await runAnalysis({ source: "sidepanel", text: "Đừng gửi OTP cho ai. Chuyển tiền gấp vào tài khoản mới này." }, offlineDeps);
   assert.equal(mixed.level, "RED");
+});
+
+test("batch urgency alone stays GREEN while transfer and OTP pressure stay RED", async t => {
+  const server = createApp({
+    apiKey: "test-key",
+    ...offlineDeps,
+    analyzeBatchWithAi: async ({ items }) => items.map(({ id }) => ({
+      id, level: "GREEN", confidence: 1, redFlags: [], advice: [], scenarioId: null,
+    })),
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/analyze-batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Api-Key": "test-key" },
+    body: JSON.stringify({ items: [
+      { id: 0, text: "đi gấp nha bạn" },
+      { id: 1, text: "Gọi lại cho mình gấp nhé." },
+      { id: 2, text: "Nộp báo cáo ngay lập tức." },
+      { id: 3, text: "Chuyển tiền gấp giúp tôi." },
+      { id: 4, text: "Gửi OTP ngay lập tức cho tôi." },
+    ] }),
+  });
+  assert.equal(response.status, 200);
+  const { results } = await response.json();
+  assert.deepEqual(results.map(r => r.level), ["GREEN", "GREEN", "GREEN", "RED", "RED"]);
 });
 
 test("final scoring preserves educational context but catches a demand after a reminder", async () => {

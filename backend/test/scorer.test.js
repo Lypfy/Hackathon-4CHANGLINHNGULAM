@@ -3,6 +3,19 @@ import test from "node:test";
 import { assess, score } from "../src/services/scorer.js";
 import rules from "../data/text_rules.json" with { type: "json" };
 
+test("urgency alone does not classify ordinary requests as suspicious", async () => {
+  for (const text of [
+    "gấp", "đi gấp nha bạn", "Đi gấp nha bạn", "di gap nha ban",
+    "Gọi lại cho mình gấp nhé.", "Nộp báo cáo ngay lập tức.",
+    "Trong 5 phút nữa mình ra cổng nha.", "Mình cần tài liệu gấp để họp.",
+    "Đừng gửi OTP. Đi gấp nha bạn.",
+  ]) {
+    const result = await assess(text, async () => rules);
+    assert.equal(result.risk, "green", text);
+    assert.deepEqual(result.signals, [], text);
+  }
+});
+
 test("protective reminders and ordinary conversation do not trigger keyword warnings", async () => {
   for (const text of [
     "Đừng gữi OTP nha", "Đừng gửi OTP nha", "Không chia sẻ mật khẩu với người lạ nhé.",

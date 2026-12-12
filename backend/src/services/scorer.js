@@ -55,7 +55,7 @@ export async function assess(text, loadRules = listTextRules) {
     };
   }
   const clauses = activeClauses(text);
-  const signals = rules
+  const matchedRules = rules
     .filter(({ phrases }) => phrases.some(phrase => {
       return clauses.some(clause => {
         // Keep Vietnamese accents to distinguish "gặp" from "gấp".
@@ -66,7 +66,11 @@ export async function assess(text, loadRules = listTextRules) {
         const keyword = new RegExp(`(?:^|[^\\p{L}\\p{N}])${words.join("\\s+")}(?=$|[^\\p{L}\\p{N}])`, "u");
         return keyword.test(clause);
       });
-    }))
+    }));
+  // Urgency is supporting evidence, not a standalone scam signal.
+  const hasPrimarySignal = matchedRules.some(rule => rule.id !== "TEXT_URGENCY");
+  const signals = matchedRules
+    .filter(rule => rule.id !== "TEXT_URGENCY" || hasPrimarySignal)
     .map(({ message }) => message);
 
   if (signals.length >= 2) {

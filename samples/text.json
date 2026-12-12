@@ -17,7 +17,7 @@
   {
     "id": "urgent_request",
     "text": "Gọi lại cho mình gấp nhé.",
-    "expected_risk": "yellow"
+    "expected_risk": "green"
   },
   {
     "id": "urgent_transfer",
