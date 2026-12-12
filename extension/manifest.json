@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Lá chắn gia đình",
+  "version": "0.1.0",
+  "description": "Kiểm tra nội dung đáng ngờ trên trang web.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": { "default_popup": "popup/index.html" }
+}

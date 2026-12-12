@@ -1,0 +1,30 @@
+# Environment variables and local credentials
+.env
+.env.*
+!.env.example
+.azure/
+
+# Next.js and Node.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm-debug.log*
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local storage emulator
+.azurite/
+
+# Operating system files
+.DS_Store
+Thumbs.db

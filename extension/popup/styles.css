@@ -1,0 +1,16 @@
+body {
+  box-sizing: border-box;
+  width: 320px;
+  margin: 0;
+  padding: 18px;
+  background: #f6f8fa;
+  color: #18212b;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+h1 { margin: 0; font-size: 21px; }
+button { padding: 8px 14px; font: inherit; cursor: pointer; }
+#result { margin-top: 12px; white-space: pre-wrap; }
+#result[data-risk="red"] { color: #a51f21; }
+#result[data-risk="yellow"] { color: #774700; }
+#result[data-risk="green"] { color: #16623e; }
