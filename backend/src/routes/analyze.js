@@ -1,3 +1,4 @@
+// @ts-check
 import express, { Router } from "express";
 
 import { MAX_SCAN_LENGTH } from "../config.js";
@@ -9,7 +10,8 @@ import { imageTypes, ImageScanError } from "../utils/imageInput.js";
 const router = Router();
 
 router.post("/", allowLocalScan, express.json({ limit: "32kb" }), (request, response) => {
-  const text = request.body?.text;
+  const body = request.body;
+  const text = typeof body === "object" && body !== null && "text" in body ? body.text : undefined;
   if (typeof text !== "string" || Array.from(text).length > MAX_SCAN_LENGTH || !text.trim()) {
     return response.status(422).json({ detail: "Nội dung quét cần từ 1 đến 3000 ký tự." });
   }
@@ -26,7 +28,11 @@ router.post("/image", allowLocalScan, (request, response, next) => {
     return response.status(422).json({ detail: "Chưa có dữ liệu ảnh." });
   }
   try {
-    return response.json(await assessImage(request.body, request.is(imageTypes)));
+    const mimeType = request.is(imageTypes);
+    if (typeof mimeType !== "string") {
+      return response.status(415).json({ detail: "Chỉ hỗ trợ ảnh PNG hoặc JPEG." });
+    }
+    return response.json(await assessImage(request.body, mimeType));
   } catch (error) {
     if (error instanceof ImageScanError) {
       return response.status(error.status).json({ detail: error.message });

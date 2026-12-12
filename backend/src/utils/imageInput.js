@@ -1,3 +1,4 @@
+// @ts-check
 import { imageSize } from "image-size";
 import { Jimp } from "jimp";
 
@@ -6,6 +7,7 @@ const mimeByType = new Map([["png", "image/png"], ["jpg", "image/jpeg"]]);
 const MAX_PIXELS = 8_000_000;
 
 export class ImageScanError extends Error {
+  /** @param {number} status @param {string} message */
   constructor(status, message) {
     super(message);
     this.status = status;
