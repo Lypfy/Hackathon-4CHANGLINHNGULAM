@@ -4,6 +4,22 @@ import { listTextRules } from "./db.js";
 /** @typedef {import("../types/analysis.js").Reason} Reason */
 /** @typedef {import("../types/analysis.js").Level} Level */
 
+/** @param {string} value */
+function normalizeText(value) {
+  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+}
+
+/** @param {string} text */
+function activeClauses(text) {
+  const clauses = text.toLowerCase().normalize("NFC").split(/[.!?;,\n]+|\b(?:nhưng|tuy nhiên|còn nếu|hãy|nhung|tuy nhien|con neu|hay)\b/u);
+  return clauses.filter(original => {
+    const clause = normalizeText(original);
+    const protective = /\b(?:dung|cho|khong(?:\s+(?:nen|duoc|bao gio))?)\s+(?:gui|cung cap|chia se|tiet lo|dua|doc|chuyen(?: khoan| tien)?|dat coc)\b/.test(clause);
+    const conditional = /\b(?:thi|keo|se bi)\b/.test(clause);
+    return !protective || conditional;
+  });
+}
+
 /** @param {string} text
  * @param {typeof listTextRules} [loadRules]
  * @returns {Promise<import('../types/scan.js').ScanResult>}
@@ -20,9 +36,18 @@ export async function assess(text, loadRules = listTextRules) {
       action: "Hãy xác minh nội dung qua kênh chính thức.",
     };
   }
-  const normalized = text.toLowerCase().normalize("NFC");
+  const clauses = activeClauses(text);
   const signals = rules
-    .filter(({ phrases }) => phrases.some(phrase => normalized.includes(phrase.toLowerCase().normalize("NFC"))))
+    .filter(({ phrases }) => phrases.some(phrase => {
+      return clauses.some(clause => {
+        // Keep Vietnamese accents to distinguish "gặp" from "gấp".
+        const unaccented = !/[^\x00-\x7F]/.test(clause);
+        const keywordText = unaccented ? normalizeText(phrase) : phrase.toLowerCase().normalize("NFC");
+        const escaped = keywordText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const keyword = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "u");
+        return keyword.test(clause);
+      });
+    }))
     .map(({ message }) => message);
 
   if (signals.length >= 2) {

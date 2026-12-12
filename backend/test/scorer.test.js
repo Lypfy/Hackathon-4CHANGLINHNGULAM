@@ -1,6 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { score } from "../src/services/scorer.js";
+import { assess, score } from "../src/services/scorer.js";
+import rules from "../data/text_rules.json" with { type: "json" };
+
+test("protective reminders and ordinary conversation do not trigger keyword warnings", async () => {
+  for (const text of [
+    "Đừng gữi OTP nha", "Đừng gửi OTP nha", "Không chia sẻ mật khẩu với người lạ nhé.",
+    "Nho khong cung cap ma OTP cho bat ky ai.", "Không chuyển tiền cho người lạ.",
+    "Đừng gửi OTP ngay lập tức, cứ gọi ngân hàng để hỏi.",
+    "Đừng gửi OTP nếu người lạ hỏi.",
+    "Mẹ nhớ ăn cơm nhé", "Chúc bạn sinh nhật vui vẻ", "Chiều nay mình gặp ở thư viện nhé.",
+    "Workshop tổ chức vào chiều mai.",
+  ]) {
+    const result = await assess(text, async () => rules);
+    assert.equal(result.risk, "green", text);
+    assert.deepEqual(result.signals, [], text);
+  }
+});
+
+test("a reminder does not hide a separate OTP demand or coercive condition", async () => {
+  for (const text of [
+    "Đừng gửi OTP cho người lạ. Gửi OTP ngay lập tức cho tôi.",
+    "Không phải lừa đảo, gửi OTP ngay lập tức.",
+    "Đừng gửi OTP cho ai nhưng gửi OTP cho tôi ngay lập tức.",
+    "Đừng gửi OTP cho ai hãy chuyển tiền gấp vào tài khoản này.",
+    "Không gửi OTP thì sẽ bị khóa tài khoản ngay lập tức.",
+    "Gửi mật khẩu và chuyển tiền gấp.",
+  ]) {
+    assert.equal((await assess(text, async () => rules)).risk, "red", text);
+  }
+});
 
 const complete = {
   source: "sidepanel",

@@ -16,6 +16,16 @@ const offlineDeps = {
   checkBlacklist: async () => [],
 };
 
+test("ordinary reminders stay GREEN while mixed dangerous requests still trigger RED", async () => {
+  for (const text of ["Đừng gữi OTP nha", "Không chia sẻ mật khẩu cho người lạ.", "Chiều nay mình gặp ở thư viện nhé."]) {
+    const result = await runAnalysis({ source: "sidepanel", text }, offlineDeps);
+    assert.equal(result.level, "GREEN", text);
+    assert.deepEqual(result.reasons, [], text);
+  }
+  const mixed = await runAnalysis({ source: "sidepanel", text: "Đừng gửi OTP cho ai. Chuyển tiền gấp vào tài khoản mới này." }, offlineDeps);
+  assert.equal(mixed.level, "RED");
+});
+
 test("URL from an actual QR image goes through the second URL pass", async () => {
   const buffer = await readFile(new URL("../../samples/qr-url.png", import.meta.url));
   const visited = [];
