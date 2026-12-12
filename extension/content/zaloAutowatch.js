@@ -1,6 +1,6 @@
 (() => {
   const SELECTORS = window.ZALO_SELECTORS || {
-    chatContainer: "#messageViewContainer, main",
+    chatContainer: "#messageViewContainer",
     messageItem: "[data-id^='div_ReceivedMsg'], .chat-message",
     messageText: "[data-id='div_ReceivedMsg_Text'], .text",
   };
@@ -135,7 +135,7 @@
             ? [added]
             : [...added.querySelectorAll(SELECTORS.messageItem)];
           for (const item of items) {
-            if (!observedNodes.has(item) && item.closest("#messageViewContainer")) {
+            if (!observedNodes.has(item) && item.closest(SELECTORS.chatContainer)) {
               batch.push(item);
             }
           }
