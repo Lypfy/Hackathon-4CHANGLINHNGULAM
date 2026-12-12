@@ -115,8 +115,8 @@
           if (!validRow(row,url)) {
             update(entry,url,{...pending,domain,level:"UNKNOWN",missing:["backend"],waitMs:10000});
           } else {
-            const {level,signals,quotes,missing,requestId} = row;
-            update(entry,url,{domain,level,signals,quotes,missing,requestId,
+            const {level,signals,quotes,missing,requestId,sms} = row;
+            update(entry,url,{domain,level,signals,quotes,missing,requestId,...(sms ? {sms} : {}),
               waitMs:level==="RED" || level==="UNKNOWN" ? 10000 : 0});
           }
         }

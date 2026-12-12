@@ -24,7 +24,9 @@ Bật **Tự canh Zalo** để kiểm tra từng URL HTTP(S) trong tin nhận. K
 | UNKNOWN | Link rút gọn chưa rõ đích, mất kết nối hoặc thiếu nhiều nguồn | Chờ 10 giây rồi mới cho xác nhận |
 | PENDING | Đang xử lý | Giữ thao tác, cho phép hủy |
 
-Bằng chứng đỏ được ưu tiên. Hết giờ không tự mở. Preview không có địa chỉ xác định thì yêu cầu xin link đầy đủ. Nhấn Esc hoặc hủy sẽ dừng mở trang. Xác nhận có hiệu lực tối đa 5 phút cho đúng người gửi, cuộc trò chuyện và URL khi có ID ổn định. Bằng chứng rủi ro mới hủy hiệu lực. Nhãn mở Side Panel để xem lý do. Người dùng phải xác nhận trước khi gửi SMS nhờ người thân gọi lại.
+Bằng chứng đỏ được ưu tiên. Hết giờ không tự mở. Preview không có địa chỉ xác định thì yêu cầu xin link đầy đủ. Nhấn Esc hoặc hủy sẽ dừng mở trang. Xác nhận có hiệu lực tối đa 5 phút cho đúng người gửi, cuộc trò chuyện và URL khi có ID ổn định. Bằng chứng rủi ro mới hủy hiệu lực. Nhãn mở Side Panel để xem lý do.
+
+Đặt `AUTO_RED_SMS=true` trong `backend/.env` rồi khởi động lại backend để tự gửi SMS qua TextBee khi quét hoặc kiểm tra link trả mức đỏ. Cần cấu hình thiết bị TextBee và số người thân. SMS tự động dùng cùng giới hạn chống gửi trùng và giới hạn tần suất với SMS thủ công. Nút hỏi người thân vẫn yêu cầu xác nhận đối với lượt gửi do người dùng chủ động bắt đầu.
 
 Phạm vi kiểm soát gồm click, preview, Ctrl + click, nút giữa và Enter trên link được nhận diện. Menu gốc của trình duyệt và dán vào thanh địa chỉ nằm ngoài phạm vi.
 

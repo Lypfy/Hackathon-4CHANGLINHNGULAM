@@ -136,6 +136,10 @@ function renderResult(result) {
   }
 
   renderSmsStatus(result.sms);
+  if (result.sms?.status === "pending" && result.requestId) {
+    pendingSms = result.sms;
+    $("alert-family-btn").textContent = "KIỂM TRA TRẠNG THÁI";
+  }
 
   const qrRows = result.qr?.found
     ? [
@@ -427,7 +431,7 @@ async function consumePendingCheck(pending) {
 
 async function consumeLinkView(view, action) {
   const info = window.linkWarning.describe(view);
-  const result = {...info, level:view.level, requestId:view.requestId, source:"autowatch",
+  const result = {...info, level:view.level, requestId:view.requestId, sms:view.sms, source:"autowatch",
     headline:info.headline+" · "+view.domain, focusExplanation:true,
     reasons:[...info.reasons,...view.quotes].map(message=>({message}))};
   renderResult(result);

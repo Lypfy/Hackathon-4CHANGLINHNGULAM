@@ -95,7 +95,7 @@ const services = {
 
 /** @typedef {{ id: number, level: 'RED'|'YELLOW'|'GREEN', confidence: number, scenarioId: string | null, redFlags: string[], advice: string[], summaryForElder: string }} BatchAiItem */
 
-/** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string, ackTimeoutMs?: number, tokenStorePath?: string}} [options] */
+/** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string, ackTimeoutMs?: number, tokenStorePath?: string, autoRedSms?: boolean}} [options] */
 export function createDeepAnalysisRouter(options = {}) {
   const deps = { ...services, ...options };
   const { allowExtension, requireApiKey } = createExtensionAuth(options);
@@ -112,6 +112,31 @@ export function createDeepAnalysisRouter(options = {}) {
   let runtimeRecipients = null;
 
   const activeRecipients = () => runtimeRecipients ?? readEnvRecipients();
+  const autoRedSms = options.autoRedSms ?? (process.env.AUTO_RED_SMS?.trim() === "true");
+
+  /** @param {string} requestId @param {NonNullable<ReturnType<typeof getRequestMeta>>} meta */
+  function registerScan(requestId, meta) {
+    if (autoRedSms && meta.level === "RED") {
+      const recipients = activeRecipients();
+      if (recipients.length) {
+        meta.automaticSms = Promise.resolve().then(() => deps.sendAlertSms({
+          requestId,
+          level: meta.level,
+          scenarioName: meta.scenarioName,
+          contentHash: meta.hash,
+          manual: false,
+          recipientsOverride: recipients,
+        })).catch(() => ({ triggered: false, status: "failed", recipients: 0 }));
+        void meta.automaticSms.then(async sms => {
+          if (sms.triggered && await meta.checkLogged) {
+            await deps.logSms({ requestId, maskedPhone: "****", status: sms.status });
+          }
+        }).catch(() => {});
+      }
+    }
+    saveRequestMeta(requestId, meta);
+    return meta.automaticSms ? { sms: { status: "pending" } } : {};
+  }
 
   router.all(
     [
@@ -218,14 +243,14 @@ export function createDeepAnalysisRouter(options = {}) {
       contentHash: hash,
     };
     const checkLogged = Promise.resolve().then(() => deps.logCheck(audit)).then(() => true, () => false);
-    saveRequestMeta(result.requestId, {
+    const notification = registerScan(result.requestId, {
       level: result.level,
       headline: result.headline,
       scenarioName: result.scenario?.name ?? null,
       hash,
       checkLogged,
     });
-    return response.set("Cache-Control", "no-store").json(result);
+    return response.set("Cache-Control", "no-store").json({ ...result, ...notification });
   });
 
   router.post("/analyze-links", requireApiKey, parseJson, async (request, response) => {
@@ -233,13 +258,13 @@ export function createDeepAnalysisRouter(options = {}) {
     const results = await analyzeLinks(request.body, AbortSignal.timeout(4500), deps);
     const links = results.map(result => {
       const requestId = randomUUID();
-      saveRequestMeta(requestId, {
+      const notification = registerScan(requestId, {
         level: result.level === "UNKNOWN" ? "YELLOW" : result.level,
         scenarioName: "Đường link trên Zalo",
         hash: createHash("sha256").update(result.url).digest("hex"),
         checkLogged: Promise.resolve(false),
       });
-      return {...result, requestId};
+      return {...result, requestId, ...notification};
     });
     return response.set("Cache-Control","no-store").json({links});
   });
@@ -354,8 +379,8 @@ export function createDeepAnalysisRouter(options = {}) {
         ...new Set([...scored.advice, ...(aiReport?.advice ?? []).filter(Boolean)]),
       ];
       const requestId = randomUUID();
-      const hash = createHash("sha256").update(item.text).digest("hex");
-      saveRequestMeta(requestId, {
+      const hash = createHash("sha256").update(JSON.stringify([item.text.trim(), "", ""])).digest("hex");
+      const notification = registerScan(requestId, {
         level: scored.level,
         scenarioName: scored.scenario?.name ?? null,
         hash,
@@ -371,6 +396,7 @@ export function createDeepAnalysisRouter(options = {}) {
         coverage,
         citations: [],
         qr: null,
+        ...notification,
       };
     });
 
@@ -392,6 +418,10 @@ export function createDeepAnalysisRouter(options = {}) {
     const meta = getRequestMeta(requestId);
     if (!meta) return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
 
+    const automatic = await meta.automaticSms;
+    if (automatic?.triggered && automatic.status !== "failed") {
+      return response.set("Cache-Control", "no-store").json(automatic);
+    }
     const result = await alertCoordinator.triggerAlert({
       requestId,
       level: meta.level,
@@ -437,13 +467,15 @@ export function createDeepAnalysisRouter(options = {}) {
 
   router.get("/alert/:requestId", requireApiKey, async (request, response) => {
     const { requestId } = request.params;
-    if (!getRequestMeta(requestId)) {
+    const meta = getRequestMeta(requestId);
+    if (!meta) {
       return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
     }
     const result = await Promise.resolve()
       .then(() => alertCoordinator.getAlertStatus(requestId))
       .catch(() => ({ status: "unknown" }));
-    return response.set("Cache-Control", "no-store").json(result);
+    const automatic = result.status === "unknown" ? await meta.automaticSms : undefined;
+    return response.set("Cache-Control", "no-store").json(automatic ?? result);
   });
 
   return router;

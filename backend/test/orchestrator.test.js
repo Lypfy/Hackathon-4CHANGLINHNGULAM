@@ -186,12 +186,13 @@ test("citations show only documents used by AI with an HTTP(S) source", async ()
   assert.deepEqual(result.citations.map(item => item.title), ["Nguồn đã dùng"]);
 });
 
-test("live HTTP route stores metadata and never sends SMS without explicit confirmation", async t => {
+test("with automatic SMS disabled, the scan stores metadata and requires manual confirmation", async t => {
   const attempts = [];
   const logged = [];
   const server = createApp({
     apiKey: "test-key",
     extensionOrigin: "chrome-extension://demo",
+    autoRedSms: false,
     runAnalysis: input => runAnalysis(input, offlineDeps),
     logCheck: async meta => { logged.push(meta); throw Error("database offline"); },
     sendAlertSms: async input => {
@@ -232,6 +233,60 @@ test("live HTTP route stores metadata and never sends SMS without explicit confi
   assert.equal(attempts[0].manual, true);
   const status = await fetch(`${base}/alert/${result.requestId}`, { headers });
   assert.equal((await status.json()).status, "delivered");
+});
+
+test("automatic SMS covers red scans and links without delaying results or sending twice", async t => {
+  const text = "Chuyển tiền gấp cho tôi.";
+  const attempts = [];
+  let finishSms;
+  const delivery = new Promise(resolve => { finishSms = resolve; });
+  const server = createApp({
+    apiKey: "test-key",
+    autoRedSms: true,
+    ...offlineDeps,
+    runAnalysis: input => runAnalysis(input, offlineDeps),
+    logCheck: async () => {},
+    logSms: async () => {},
+    analyzeBatchWithAi: async () => [],
+    analyzeLinkContext: async () => [],
+    listBrands: async () => [{ name: "TestBank", keywords: ["testbank"], officialDomains: ["testbank.example"] }],
+    sendAlertSms: async input => {
+      attempts.push(input);
+      return delivery;
+    },
+    getAlertSmsStatus: async () => ({ status: "unknown" }),
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const headers = { "Content-Type": "application/json", "X-Api-Key": "test-key" };
+  const post = async (route, body) => {
+    const response = await fetch(base + route, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(2000) });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  await post("/settings/recipients", { phones: ["0912345678"] });
+  assert.equal((await post("/analyze", { source: "sidepanel", text: "Chào bạn" })).sms, undefined);
+  const scan = await post("/analyze", { source: "sidepanel", text });
+  assert.equal(scan.sms.status, "pending");
+  const { results } = await post("/analyze-batch", { items: [{ id: 0, text }] });
+  assert.equal(results[0].sms.status, "pending");
+  const { links } = await post("/analyze-links", {
+    urls: ["https://blocked-scam.invalid/"], text: "Kiểm tra ngay", senderKnown: true, before: [], after: [],
+  });
+  assert.equal(links[0].sms.status, "pending");
+  assert.equal(attempts.length, 3);
+  assert.equal(attempts[0].contentHash, attempts[1].contentHash);
+  for (const attempt of attempts) {
+    assert.equal(attempt.level, "RED");
+    assert.equal(attempt.manual, false);
+    assert.deepEqual(attempt.recipientsOverride, ["+84912345678"]);
+  }
+  finishSms({ triggered: true, status: "pending", recipients: 1 });
+  const status = await fetch(base + "/alert/" + scan.requestId, { headers });
+  assert.equal((await status.json()).status, "pending");
+  await post("/alert", { requestId: scan.requestId, confirmed: true });
+  assert.equal(attempts.length, 3);
 });
 
 test("QR fields reach the Side Panel API response with account masking", async () => {
