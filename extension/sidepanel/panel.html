@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AntiScam</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="title-row">
+      <h1 class="app-title">AntiScam</h1>
+      <span id="mock-badge" class="badge-mock" hidden>Chế độ thử nghiệm</span>
+    </div>
+
+    <div class="status-row" aria-label="Trạng thái hệ thống">
+      <span id="status-server" class="status-pill status-neutral">Máy chủ: Đang kiểm tra…</span>
+      <span id="status-sms" class="status-pill status-neutral">Báo tin: Đang kiểm tra…</span>
+    </div>
+
+    <label class="toggle-row" for="autowatch-toggle">
+      <input id="autowatch-toggle" type="checkbox" checked />
+      <span>Tự canh Zalo</span>
+    </label>
+  </header>
+
+  <main class="app-main">
+    <section class="input-section" aria-label="Nhập nội dung cần kiểm tra">
+      <label class="field-label" for="check-input">
+        Dán tin nhắn, đường link hoặc bấm Ctrl+V để dán ảnh:
+      </label>
+      <textarea
+        id="check-input"
+        rows="4"
+        maxlength="5000"
+        placeholder="Ví dụ: Dán tin nhắn nghi ngờ, đường link lạ, hoặc dán ảnh chụp màn hình vào đây..."
+      ></textarea>
+
+      <div id="image-preview-row" class="image-preview-row" hidden>
+        <img id="image-preview" alt="Ảnh đã chọn để kiểm tra" />
+        <button id="clear-image-btn" type="button" class="btn btn-secondary">Bỏ ảnh này</button>
+      </div>
+
+      <div class="action-row">
+        <label class="btn btn-secondary file-btn" for="image-file-input">
+          Chọn ảnh từ máy
+          <input id="image-file-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+        </label>
+        <button id="analyze-btn" type="button" class="btn btn-primary">Kiểm tra ngay</button>
+      </div>
+
+      <p id="input-notice" class="notice-text" role="status" hidden></p>
+    </section>
+
+    <section id="loading-section" class="loading-section" aria-live="polite" hidden>
+      <p class="loading-text">⏳ Đang kiểm tra nội dung, vui lòng chờ vài giây…</p>
+    </section>
+
+    <section id="result-section" class="result-section" aria-live="polite" hidden>
+      <div id="result-banner" class="result-banner">
+        <span id="result-source-tag" class="source-tag" hidden>Tự phát hiện trên Zalo</span>
+        <h2 id="result-headline" class="result-headline"></h2>
+        <p id="result-disclaimer" class="result-disclaimer" hidden>Kết quả không đảm bảo 100%</p>
+      </div>
+
+      <div class="result-actions">
+        <button id="alert-family-btn" type="button" class="btn btn-alert">HỎI NGƯỜI THÂN</button>
+      </div>
+
+      <div id="sms-status-box" class="sms-status-box" hidden></div>
+
+      <div id="qr-section" class="detail-block" hidden>
+        <h3 class="detail-title">Thông tin mã QR</h3>
+        <ul id="qr-list" class="detail-list"></ul>
+      </div>
+
+      <div id="reasons-section" class="detail-block" hidden>
+        <h3 class="detail-title">Lý do cần chú ý</h3>
+        <ul id="reasons-list" class="detail-list"></ul>
+      </div>
+
+      <div id="advice-section" class="detail-block" hidden>
+        <h3 class="detail-title">Bạn nên làm gì</h3>
+        <ul id="advice-list" class="detail-list"></ul>
+      </div>
+
+      <div id="citations-section" class="detail-block" hidden>
+        <h3 class="detail-title">Nguồn tham khảo</h3>
+        <ul id="citations-list" class="detail-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="panel.js"></script>
+</body>
+</html>

@@ -6,9 +6,10 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "src/middleware/localOrigin.js", "src/routes/analyze.js", "src/services/ocrService.js", "src/services/qrDecoder.js", "src/services/orchestrator.js", "src/types/scan.js", "src/services/scorer.js", "src/app.js", "src/utils/imageInput.js", "src/config.js"]
+  "include": ["src/**/*.js", "test/**/*.js"]
 }

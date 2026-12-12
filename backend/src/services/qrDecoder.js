@@ -1,11 +1,48 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import type { ScanImage } from "../utils/imageInput.ts";
+import { Jimp } from "jimp";
 
-const jsQR: typeof import("jsqr").default = createRequire(import.meta.url)("jsqr");
+const jsQR = createRequire(import.meta.url)("jsqr");
+const defaultBanks = JSON.parse(
+  readFileSync(new URL("../../data/banks.json", import.meta.url), "utf8"),
+);
 
-function fields(text: string) {
+const BANK_ALIASES = {
+  vcb: "vietcombank",
+  vietcombank: "vietcombank",
+  ctg: "vietinbank",
+  vietinbank: "vietinbank",
+  bidv: "bidv",
+  agribank: "agribank",
+  tcb: "techcombank",
+  techcombank: "techcombank",
+  mb: "mbbank",
+  mbbank: "mbbank",
+  "mb bank": "mbbank",
+  vpb: "vpbank",
+  vpbank: "vpbank",
+  acb: "acb",
+  tpb: "tpbank",
+  tpbank: "tpbank",
+  stb: "sacombank",
+  sacombank: "sacombank",
+  vib: "vib",
+  shb: "shb",
+  hdb: "hdbank",
+  hdbank: "hdbank",
+  msb: "msb",
+  ocb: "ocb",
+  eib: "eximbank",
+  eximbank: "eximbank",
+  seabank: "seabank",
+  lpb: "lpbank",
+  lpbank: "lpbank",
+  lienvietpostbank: "lpbank",
+};
+
+function fields(text) {
   const input = Array.from(text);
-  const result = new Map<string, string>();
+  const result = new Map();
   for (let i = 0; i < input.length;) {
     const header = input.slice(i, i + 4).join("");
     if (!/^\d{4}$/.test(header)) return null;
@@ -19,7 +56,7 @@ function fields(text: string) {
   return result;
 }
 
-function validChecksum(payload: string) {
+function validChecksum(payload) {
   if (!/6304[0-9a-f]{4}$/i.test(payload)) return false;
   let crc = 0xffff;
   for (const byte of Buffer.from(payload.slice(0, -4), "utf8")) {
@@ -31,30 +68,279 @@ function validChecksum(payload: string) {
   return crc === Number.parseInt(payload.slice(-4), 16);
 }
 
-export function describeQr(payload: string): string[] {
-  if (/^https?:\/\//i.test(payload)) return ["Mã QR chứa đường link. Hãy kiểm tra địa chỉ trước khi mở."];
+function maskAccount(account) {
+  if (!account) return "****";
+  return account.length <= 4 ? "****" : `****${account.slice(-4)}`;
+}
+
+function normalizeBank(value) {
+  if (typeof value !== "string") return "";
+  const cleaned = value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  return BANK_ALIASES[cleaned] ?? cleaned.replace(/\s+/g, "");
+}
+
+function normalizeAccount(value) {
+  return typeof value === "string" ? value.replace(/[\s-]/g, "").trim() : "";
+}
+
+function parseAmountValue(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === "string" && /^\d+(?:[.,]\d+)?$/.test(value.trim())) {
+    const parsed = Number(value.trim().replace(",", "."));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+function formatVnd(amount) {
+  return `${new Intl.NumberFormat("vi-VN").format(amount)} VND`;
+}
+
+export function parseEmvCo(payload, banks = defaultBanks) {
+  const empty = {
+    isVietQr: false,
+    validCrc: false,
+    bin: null,
+    bank: null,
+    account: null,
+    amount: null,
+    message: null,
+  };
+  if (typeof payload !== "string" || !payload) return empty;
+
   const tags = fields(payload);
   const payment = fields(tags?.get("38") ?? "");
-  if (payment?.get("00") !== "A000000727") {
+  if (payment?.get("00")?.toUpperCase() !== "A000000727") return empty;
+
+  const validCrc = validChecksum(payload);
+  const beneficiary = fields(payment.get("01") ?? "");
+  const rawBin = beneficiary?.get("00") ?? null;
+  const bin = rawBin && /^\d{6}$/.test(rawBin) ? rawBin : null;
+  const bank = bin ? (banks?.[bin] ?? null) : null;
+
+  const rawAccount = beneficiary?.get("01") ?? null;
+  const account = rawAccount && /^[a-zA-Z0-9]{4,25}$/.test(rawAccount) ? rawAccount : null;
+
+  const currency = tags?.get("53");
+  const rawAmount = tags?.get("54");
+  const amount = (!currency || currency === "704") && rawAmount && /^\d{1,13}(?:\.\d{1,2})?$/.test(rawAmount)
+    ? Number(rawAmount)
+    : null;
+
+  const extra = fields(tags?.get("62") ?? "");
+  const message = extra?.get("08")?.trim() || null;
+
+  return { isVietQr: true, validCrc, bin, bank, account, amount, message };
+}
+
+export function describeQr(payload) {
+  if (/^https?:\/\//i.test(payload)) return ["Mã QR chứa đường link. Hãy kiểm tra địa chỉ trước khi mở."];
+  const parsed = parseEmvCo(payload, defaultBanks);
+  if (!parsed.isVietQr) {
     return ["Ảnh có mã QR. Hệ thống chưa xác minh được mục đích của mã."];
   }
-  if (!validChecksum(payload)) return ["Mã có dấu hiệu VietQR nhưng mã kiểm tra CRC không hợp lệ."];
-  const beneficiary = fields(payment.get("01") ?? "");
-  const bank = beneficiary?.get("00");
-  const account = beneficiary?.get("01");
-  const amount = tags?.get("54");
+  if (!parsed.validCrc) return ["Mã có dấu hiệu VietQR nhưng mã kiểm tra CRC không hợp lệ."];
+
   const signals = ["Nhận diện mã VietQR. Mã QR không xác nhận danh tính người nhận hoặc giao dịch."];
-  if (bank && account && /^\d{6}$/.test(bank) && /^\d{5,19}$/.test(account)) {
-    signals.push(`Mã ngân hàng ${bank}, tài khoản kết thúc bằng ${account.slice(-4)}.`);
+  if (parsed.bin && parsed.account) {
+    const bankLabel = parsed.bank ? `${parsed.bank} (${parsed.bin})` : `Mã ngân hàng ${parsed.bin}`;
+    signals.push(`${bankLabel}, tài khoản kết thúc bằng ${parsed.account.slice(-4)}.`);
   }
-  if (tags?.get("53") === "704" && amount && /^\d{1,13}(?:\.\d{1,2})?$/.test(amount)) {
-    signals.push(`Số tiền ghi trong mã: ${new Intl.NumberFormat("vi-VN").format(Number(amount))} VND.`);
+  if (parsed.amount !== null) {
+    signals.push(`Số tiền ghi trong mã: ${formatVnd(parsed.amount)}.`);
   }
   return signals;
 }
 
-export function scanQr(image: ScanImage): string | undefined {
+export function scanQr(image) {
   const { data, width, height } = image.bitmap;
   const pixels = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
   return jsQR(pixels, width, height)?.data;
+}
+
+export async function decodeVietQr(imageInput, ctx = {}) {
+  const empty = {
+    found: false,
+    payload: null,
+    qrUrl: null,
+    valid: false,
+    bank: null,
+    bin: null,
+    account: null,
+    amount: null,
+    message: null,
+    reasons: [],
+  };
+
+  let image = null;
+  if (imageInput?.bitmap) {
+    image = imageInput;
+  } else if (Buffer.isBuffer(imageInput) || imageInput instanceof Uint8Array) {
+    try {
+      image = await Jimp.read(Buffer.from(imageInput));
+    } catch {
+      return empty;
+    }
+  } else {
+    return empty;
+  }
+
+  const scanner = ctx.scanner ?? scanQr;
+  const payload = scanner(image);
+  if (!payload) return empty;
+
+  const trimmed = payload.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return {
+      ...empty,
+      found: true,
+      payload,
+      qrUrl: trimmed,
+      reasons: [{
+        code: "QR_URL",
+        severity: "warning",
+        message: "Mã QR chứa đường link. Hãy kiểm tra địa chỉ trước khi mở.",
+        evidence: trimmed,
+      }],
+    };
+  }
+
+  const banks = ctx.banks ?? defaultBanks;
+  const parsed = parseEmvCo(payload, banks);
+  if (!parsed.isVietQr) {
+    return {
+      ...empty,
+      found: true,
+      payload,
+      reasons: [{
+        code: "QR_PLAIN_TEXT",
+        severity: "info",
+        message: "Ảnh có mã QR nhưng không phải mã VietQR. Hệ thống chưa xác minh được mục đích của mã.",
+        evidence: trimmed.slice(0, 80),
+      }],
+    };
+  }
+
+  const baseResult = {
+    found: true,
+    payload,
+    qrUrl: null,
+    valid: parsed.validCrc,
+    bank: parsed.bank,
+    bin: parsed.bin,
+    account: parsed.account,
+    amount: parsed.amount,
+    message: parsed.message,
+  };
+
+  if (!parsed.validCrc) {
+    return {
+      ...baseResult,
+      valid: false,
+      reasons: [{
+        code: "QR_CRC_INVALID",
+        severity: "warning",
+        message: "Mã có dấu hiệu VietQR nhưng mã kiểm tra CRC không hợp lệ.",
+        evidence: payload.slice(-8),
+      }],
+    };
+  }
+
+  const masked = maskAccount(parsed.account);
+  const bankDisplay = parsed.bank ?? (parsed.bin ? `BIN ${parsed.bin}` : "Ngân hàng không rõ");
+  const amountText = parsed.amount !== null ? `, số tiền ${formatVnd(parsed.amount)}` : "";
+  const reasons = [{
+    code: "QR_INFO",
+    severity: "info",
+    message: `VietQR tới ${bankDisplay}, tài khoản ${masked}${amountText}.`,
+    evidence: `${bankDisplay} ${masked}`,
+  }];
+
+  const blacklist = new Set(
+    Array.from(ctx.blacklistAccounts ?? [], normalizeAccount).filter(Boolean),
+  );
+  if (parsed.account && blacklist.has(normalizeAccount(parsed.account))) {
+    reasons.push({
+      code: "QR_ACCOUNT_BLACKLIST",
+      severity: "critical",
+      message: `Tài khoản ${masked} trong mã VietQR nằm trong danh sách cảnh báo lừa đảo.`,
+      evidence: masked,
+    });
+  }
+
+  return { ...baseResult, reasons };
+}
+
+export function checkQrMismatch(qrReport, extracted) {
+  if (!qrReport?.found || !qrReport?.valid || !extracted) return [];
+  const reasons = [];
+
+  const mentionedBanks = [
+    ...(Array.isArray(extracted.banks) ? extracted.banks : []),
+    ...(extracted.bank ? [extracted.bank] : []),
+  ].map(item => String(item).trim()).filter(Boolean);
+
+  if (mentionedBanks.length > 0 && (qrReport.bank || qrReport.bin)) {
+    const qrBankNorm = normalizeBank(qrReport.bank ?? "");
+    const qrBin = qrReport.bin ?? "";
+    const matched = mentionedBanks.some(bankName => {
+      const norm = normalizeBank(bankName);
+      return (qrBankNorm && norm === qrBankNorm) || (qrBin && bankName.includes(qrBin));
+    });
+    if (!matched) {
+      const qrLabel = qrReport.bank ?? `BIN ${qrReport.bin}`;
+      reasons.push({
+        code: "QR_MISMATCH",
+        severity: "critical",
+        message: `Ngân hàng trong nội dung (${mentionedBanks[0]}) không khớp với mã VietQR (${qrLabel}).`,
+        evidence: `bank:${mentionedBanks[0]}!=${qrLabel}`,
+      });
+    }
+  }
+
+  const mentionedAccounts = [
+    ...(Array.isArray(extracted.accounts) ? extracted.accounts : []),
+    ...(extracted.account ? [extracted.account] : []),
+  ].map(normalizeAccount).filter(Boolean);
+
+  if (mentionedAccounts.length > 0 && qrReport.account) {
+    const qrAccountNorm = normalizeAccount(qrReport.account);
+    const matched = mentionedAccounts.some(acc => acc === qrAccountNorm);
+    if (!matched) {
+      const maskedQr = maskAccount(qrReport.account);
+      const maskedText = maskAccount(mentionedAccounts[0]);
+      reasons.push({
+        code: "QR_MISMATCH",
+        severity: "critical",
+        message: `Số tài khoản trong nội dung (${maskedText}) không khớp với tài khoản nhận trong VietQR (${maskedQr}).`,
+        evidence: `account:${maskedText}!=${maskedQr}`,
+      });
+    }
+  }
+
+  const mentionedAmounts = [
+    ...(Array.isArray(extracted.amounts) ? extracted.amounts : []),
+    ...(extracted.amount !== undefined && extracted.amount !== null ? [extracted.amount] : []),
+  ].map(parseAmountValue).filter(amount => amount !== null);
+
+  if (mentionedAmounts.length > 0 && qrReport.amount !== null && qrReport.amount !== undefined) {
+    const matched = mentionedAmounts.some(amount => Math.abs(amount - qrReport.amount) < 0.01);
+    if (!matched) {
+      reasons.push({
+        code: "QR_MISMATCH",
+        severity: "critical",
+        message: `Số tiền trong nội dung (${formatVnd(mentionedAmounts[0])}) không khớp với số tiền ghi trong VietQR (${formatVnd(qrReport.amount)}).`,
+        evidence: `amount:${mentionedAmounts[0]}!=${qrReport.amount}`,
+      });
+    }
+  }
+
+  return reasons;
 }
