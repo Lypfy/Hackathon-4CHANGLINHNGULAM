@@ -1,6 +1,7 @@
 const { baseUrl: API_BASE, apiKey: API_KEY, maxImageBytes: MAX_IMAGE_BYTES } = globalThis.antiScamApi;
 const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg"]);
 const LEVEL_META = {
+  UNKNOWN: {icon:"🛡️", headline:"Chưa thể xác minh"},
   RED: { icon: "⛔", headline: "Nguy hiểm – đừng làm theo" },
   YELLOW: {
     icon: "⚠️",
@@ -280,7 +281,10 @@ async function sendManualAlert() {
       $("alert-family-btn").textContent = "HỎI NGƯỜI THÂN";
     }
   } catch {
-    if (active() && !pendingSms) renderSmsStatus({ status: "failed" });
+    if (active() && !pendingSms) {
+      renderSmsStatus({ status: "failed" });
+      showNotice("Không gửi được SMS. Hãy gọi trực tiếp cho người thân.");
+    }
   } finally {
     isAlerting = false;
     $("alert-family-btn").disabled = false;
@@ -418,6 +422,39 @@ async function consumePendingCheck(pending) {
   await runAnalyze({ ...pending, source: pending.source || "contextmenu" });
 }
 
+async function consumeLinkView(view, action) {
+  const info = window.linkWarning.describe(view);
+  const result = {...info, level:view.level, requestId:view.requestId, source:"autowatch",
+    headline:info.headline+" · "+view.domain, focusExplanation:true,
+    reasons:[...info.reasons,...view.quotes].map(message=>({message}))};
+  renderResult(result);
+  if (action !== "family") return;
+  if (!view.requestId) return showNotice("Chưa thể gửi SMS. Hãy gọi trực tiếp cho người thân.");
+  if (!recipientsLoaded) await loadInitialRecipients();
+  if (currentResult !== result) return;
+  if (!recipientPhones.length) {
+    showNotice("Hãy thêm số người thân để gửi tin nhắn.");
+    $("recipient-settings").open = true;
+    $("recipient-phones-input").focus();
+    return;
+  }
+  if (!recipientsSynced) return showNotice("Chưa đồng bộ được số điện thoại. Hãy gọi trực tiếp.");
+  await sendManualAlert();
+}
+
+let lastLinkId;
+async function readPendingLink() {
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const key = "pendingLinkView:"+tab?.id;
+  const item = (await chrome.storage.session.get(key))[key];
+  if (!item || item.id === lastLinkId) return false;
+  lastLinkId = item.id;
+  await chrome.storage.session.remove(key);
+  if (Date.now() - item.time > 15000) return false;
+  await consumeLinkView(item.view,item.action);
+  return true;
+}
+
 async function init() {
   const { autowatchEnabled, autoScanImagesEnabled, recipientPhonesInput } =
     await chrome.storage.local.get({
@@ -463,6 +500,7 @@ async function init() {
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "session") return;
+    if (Object.keys(changes).some(k=>k.startsWith("pendingLinkView:") && changes[k].newValue)) void readPendingLink();
     if (changes.pendingCheck?.newValue)
       consumePendingCheck(changes.pendingCheck.newValue);
     if ("latestAutowatchResult" in changes) {
@@ -480,7 +518,9 @@ async function init() {
     "pendingCheck",
     "latestAutowatchResult",
   ]);
-  if (session.pendingCheck) await consumePendingCheck(session.pendingCheck);
+  if (await readPendingLink() || lastLinkId) {
+    // Keep a user-selected link ahead of background scan results.
+  } else if (session.pendingCheck) await consumePendingCheck(session.pendingCheck);
   else if (session.latestAutowatchResult)
     renderResult(session.latestAutowatchResult);
 

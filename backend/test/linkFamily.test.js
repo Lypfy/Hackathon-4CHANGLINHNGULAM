@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+const source = name => readFileSync(new URL("../../extension/"+name+".js",import.meta.url),"utf8");
+test("UNKNOWN stays distinct and SMS requires confirmation", async () => {
+  const calls=[];
+  const context=vm.createContext({window:{},antiScamApi:{},calls});
+  vm.runInContext(source("content/linkWarning"),context);
+  vm.runInContext(source("sidepanel/panel").replace(/init\(\);\s*$/,"")+ `
+    renderResult=r=>{currentResult=r; calls.push(r.level)};
+    showNotice=()=>calls.push("notice");
+    loadInitialRecipients=async()=>{};
+    renderSmsStatus=()=>{};
+    confirmAlert=async()=>false;
+    api=async (path,body)=>{calls.push(body.requestId);return {status:"sent"}};
+    document={getElementById:id=>({focus:()=>calls.push(id)})};
+  `,context);
+  const view={domain:"x.example",level:"UNKNOWN",signals:[],missing:["google"],quotes:[],requestId:"r1"};
+  await context.consumeLinkView(view,"details");
+  await context.consumeLinkView(view,"family");
+  assert.ok(calls.includes("recipient-phones-input"));
+  vm.runInContext('recipientPhones=["123"]; recipientsSynced=true;',context);
+  await context.consumeLinkView(view,"family");
+  assert.equal(calls.includes("r1"),false);
+  vm.runInContext('confirmAlert=async()=>true',context);
+  await context.consumeLinkView(view,"family");
+  assert.equal(calls.filter(v=>v==="r1").length,1);
+  assert.equal(calls[0],"UNKNOWN");
+});

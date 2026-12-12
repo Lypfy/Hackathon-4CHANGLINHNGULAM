@@ -174,7 +174,23 @@ async function saveAutowatchResult(
   });
 }
 
+async function openLinkPanel(tabId,view,action) {
+  const opened = chrome.sidePanel.open({tabId});
+  const key = "pendingLinkView:"+tabId;
+  await Promise.all([opened,chrome.storage.session.set({
+    [key]:{id:crypto.randomUUID(),time:Date.now(),view,action}
+  })]);
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "LINK_PANEL") {
+    const {view,action} = message;
+    if (sender.origin !== "https://chat.zalo.me" || !sender.tab?.id ||
+        !["details","family"].includes(action) || !["RED","YELLOW","UNKNOWN"].includes(view?.level) ||
+        typeof view.domain !== "string" || ![view.signals,view.quotes,view.missing].every(Array.isArray)) return;
+    openLinkPanel(sender.tab.id,view,action).then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}));
+    return true;
+  }
   if (message?.type === "AUTOWATCH_OPEN_EXPLANATION") {
     if (sender.tab?.id !== undefined) {
       chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {});
