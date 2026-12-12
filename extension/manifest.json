@@ -33,7 +33,7 @@
   "content_scripts": [
     {
       "matches": ["https://chat.zalo.me/*"],
-      "js": ["content/zaloSelectors.js", "content/linkWarning.js", "content/linkContext.js", "content/zaloAutowatch.js"],
+      "js": ["content/zaloSelectors.js", "content/linkWarning.js", "content/linkContext.js", "content/linkNavigation.js", "content/zaloAutowatch.js"],
       "run_at": "document_idle"
     }
   ]

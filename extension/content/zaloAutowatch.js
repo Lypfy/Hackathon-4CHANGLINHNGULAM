@@ -865,8 +865,16 @@
     );
   }
 
+  let stopNavigation;
+  function startNavigation() {
+    if (!stopNavigation && autowatchEnabled) {
+      stopNavigation = window.linkNavigation?.start(node=>window.linkContext.capture(node,currentChatKey,extractMessageText(node)));
+    }
+  }
+
   function scanRecentInContainer() {
     if (!autowatchEnabled) return;
+    startNavigation();
     const all = getContainerMessages();
     all.slice(0, -RECENT_SCAN_COUNT).forEach((n) => {
       observedTextNodes.add(n);
@@ -897,8 +905,11 @@
 
   function resetForChatSwitch(nextKey) {
     closeQrBubble();
+    stopNavigation?.();
+    stopNavigation = null;
     window.linkContext?.reset();
     currentChatKey = nextKey;
+    startNavigation();
     chatEpoch += 1;
     if (debounceTimer) {
       clearTimeout(debounceTimer);

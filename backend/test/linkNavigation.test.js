@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+const source = name => readFileSync(new URL("../../extension/"+name+".js",import.meta.url),"utf8");
+test("cancel late green, isolate decisions, expire consent and handle link gestures",async()=>{
+  let now=0,actions,notify,opens=0,prompts=0,resolve;
+  const handlers={};
+  const document={addEventListener(k,f){handlers[k]=f},removeEventListener(k){delete handlers[k]}};
+  const url="https://x.example/";
+  const entry={chat:"c",sender:"a",urls:[url]};
+  const anchor={closest:()=>anchor,isConnected:true,tagName:"A",target:"_blank",getAttribute:()=>url};
+  const ctx={onChange(fn){notify=fn;return ()=>{}},targetUrl:()=>url,entryFor:()=>entry,
+    resolve:()=>new Promise(r=>resolve=r)};
+  const window={ZALO_SELECTORS:{link:"a"},linkContext:ctx,linkWarning:{show(view,a){
+    actions=a;
+    if(view.level!=="PENDING")prompts++;
+    return ()=>{};
+  }}};
+  const chrome={runtime:{sendMessage(){opens++}}};
+  vm.runInNewContext(source("content/linkNavigation"),{window,document,chrome,performance:{now:()=>now},URL});
+  const stop=window.linkNavigation.start();
+  const click=(type="click",ctrlKey=false)=>handlers[type]({type,target:anchor,isTrusted:true,key:"Enter",
+    button:type==="auxclick"?1:0,ctrlKey,preventDefault(){},stopImmediatePropagation(){}});
+  const green={level:"GREEN",signals:[],quotes:[]};
+  const red={level:"RED",signals:["GOOGLE_HIT"],quotes:[]};
+  let task=click();
+  actions.cancel();
+  resolve(green);
+  await task;
+  assert.equal(opens,0);
+  ctx.resolve=async()=>red;
+  await click();
+  actions.proceed();
+  now=299999;
+  await click();
+  assert.equal(prompts,1);
+  now=300000;
+  await click();
+  assert.equal(prompts,2);
+  actions.proceed();
+  notify(entry,url,{...red,signals:["OTP_REQUEST"]});
+  await click();
+  assert.equal(prompts,3);
+  actions.cancel();
+  ctx.resolve=async()=>green;
+  const base=opens;
+  await click(); await click("keydown"); await click("auxclick"); await click("click",true);
+  assert.equal(opens-base,4);
+  stop();
+  assert.equal(handlers.click,undefined);
+});

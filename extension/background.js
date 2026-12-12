@@ -183,6 +183,12 @@ async function openLinkPanel(tabId,view,action) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "OPEN_ZALO_LINK") {
+    if (sender.origin !== "https://chat.zalo.me" || !sender.tab?.id || typeof message.active !== "boolean" ||
+        typeof message.url !== "string" || !/^https?:$/.test(URL.parse(message.url)?.protocol)) return;
+    chrome.tabs.create({url:message.url,active:message.active,windowId:sender.tab.windowId});
+    return;
+  }
   if (message?.type === "ANALYZE_LINKS") {
     if (sender.origin !== "https://chat.zalo.me" || !sender.tab?.id) return;
     fetch(API_BASE+"/api/analyze-links", {
