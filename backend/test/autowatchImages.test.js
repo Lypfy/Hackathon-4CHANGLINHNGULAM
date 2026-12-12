@@ -25,7 +25,7 @@ function createHarness() {
     setAttribute() {}
     addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
     removeEventListener() {}
-    dispatch(name) { for (const fn of this.events[name] ?? []) fn(); }
+    dispatch(name) { for (const fn of this.events[name] ?? []) fn({ preventDefault() {}, stopPropagation() {} }); }
     append(...items) { items.forEach(item => this.appendChild(item)); }
     appendChild(child) { child.parentElement = this; this.children.push(child); }
     replaceChildren() { for (const child of [...this.children]) child.remove(); this.text = ""; }
@@ -35,23 +35,35 @@ function createHarness() {
     }
     closest() { return null; }
     querySelectorAll() { return this.children.filter(child => child.className === "antiscam-img-bar"); }
-    getBoundingClientRect() { return { top: 50, bottom: 300, left: 20, right: 200 }; }
+    getBoundingClientRect() { return this.rect ?? { top: 50, bottom: 300, left: 20, right: 200 }; }
   }
 
   const body = new Element();
   const requests = [];
   const timers = [];
   const captures = [];
+  const scrollListeners = new Set();
+  let observerCallback;
   const sample = readFileSync(new URL("../../samples/qr-url.png", import.meta.url));
   const context = vm.createContext({
     Element, HTMLImageElement: Element,
     getComputedStyle: () => ({ position: "relative" }),
     setTimeout: fn => { timers.push(fn); return timers.length; },
     clearTimeout() {},
-    window: { innerWidth: 1000, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+    MutationObserver: class {
+      constructor(callback) { observerCallback = callback; }
+      observe() {}
+      disconnect() {}
+    },
+    window: {
+      innerWidth: 1000, innerHeight: 800,
+      addEventListener(name, listener) { if (name === "scroll") scrollListeners.add(listener); },
+      removeEventListener(name, listener) { if (name === "scroll") scrollListeners.delete(listener); },
+    },
     document: {
       body, readyState: "loading", addEventListener() {}, removeEventListener() {},
       querySelectorAll() { return []; },
+      querySelector() { return { textContent: "Current chat" }; },
       createElement(tag) {
         const element = new Element();
         if (tag === "canvas") {
@@ -74,7 +86,7 @@ function createHarness() {
     autowatchEnabled = true;
     autoScanImagesEnabled = true;
     globalThis.audit = {
-      inspectSingleImage, closeQrBubble,
+      inspectSingleImage, closeQrBubble, startObserver,
       disableImages() { autoScanImagesEnabled = false; refreshImagesForModeChange(); }
     };
   })();`), context);
@@ -83,6 +95,22 @@ function createHarness() {
   parent.appendChild(img);
   return {
     ...context.audit, img, body, requests, captures,
+    scroll() { for (const listener of [...scrollListeners]) listener(); },
+    insertMessageBatch() {
+      const nodes = Array.from({ length: 4 }, () => {
+        const node = new Element();
+        node.matches = () => true;
+        node.closest = () => node;
+        node.querySelectorAll = () => [];
+        node.querySelector = () => null;
+        return node;
+      });
+      // The message is recognized, but has no text, as with photo wrappers.
+      for (const node of nodes) {
+        node.matches = selector => selector.includes("div_ReceivedMsg") && !selector.includes("div_ReceivedMsg_Text");
+      }
+      observerCallback([{ type: "childList", addedNodes: nodes }]);
+    },
     flushTimers() { while (timers.length) timers.shift()(); },
     analysisRequests() { return requests.filter(request => request.message.type === "AUTOWATCH_ANALYZE_IMAGE"); },
   };
@@ -135,7 +163,7 @@ test("no QR, failure, dismissal and disabling scanning keep correct bubble state
     const h = createHarness();
     h.inspectSingleImage(h.img);
     h.analysisRequests()[0].callback(response);
-    assert.match(h.body.textContent, response.ok ? /Chưa đọc được mã QR/ : /chưa thành công/);
+    assert.match(h.body.textContent, response.ok ? /Kết quả phân tích ảnh/ : /chưa thành công/);
   }
   for (const action of ["closeQrBubble", "disableImages"]) {
     const h = createHarness();
@@ -144,6 +172,43 @@ test("no QR, failure, dismissal and disabling scanning keep correct bubble state
     h.analysisRequests()[0].callback({ ok: true, result });
     assert.equal(h.body.children.length, 0);
   }
+});
+
+test("non-QR images show content analysis and can reopen their result at every risk level", () => {
+  for (const level of ["GREEN", "YELLOW", "RED"]) {
+    const h = createHarness();
+    h.inspectSingleImage(h.img);
+    h.analysisRequests()[0].callback({ ok: true, result: {
+      level, qr: { found: false },
+      headline: "Nội dung ảnh đã được kiểm tra",
+      reasons: [{ title: "Yêu cầu cung cấp OTP", evidence: "Gửi mã xác thực" }],
+      advice: ["Không chia sẻ mã xác thực"],
+      scenario: { name: "Giả mạo hỗ trợ" },
+    } });
+    assert.match(h.body.textContent, /Kết quả phân tích ảnh/);
+    assert.doesNotMatch(h.body.textContent, /Thông tin mã QR|Hãy thử ảnh rõ hơn/);
+    assert.match(h.body.textContent, /Nội dung ảnh đã được kiểm tra/);
+    assert.match(h.body.textContent, /Yêu cầu cung cấp OTP/);
+    assert.match(h.body.textContent, /Gửi mã xác thực/);
+    assert.match(h.body.textContent, /Không chia sẻ mã xác thực/);
+    assert.match(h.body.textContent, /Giả mạo hỗ trợ/);
+    h.closeQrBubble();
+    const bar = h.img.parentElement.children.find(child => child.className === "antiscam-img-bar");
+    const button = bar.children.find(child => child.textContent === "Kết quả phân tích ảnh");
+    assert.ok(button);
+    button.dispatch("click");
+    assert.match(h.body.textContent, /Kết quả phân tích ảnh/);
+    assert.match(h.body.textContent, /Không chia sẻ mã xác thực/);
+  }
+});
+
+test("QR images retain their own heading and QR details", () => {
+  const h = createHarness();
+  h.inspectSingleImage(h.img);
+  h.analysisRequests()[0].callback({ ok: true, result });
+  assert.match(h.body.textContent, /Thông tin mã QR/);
+  assert.match(h.body.textContent, /Vietcombank/);
+  assert.doesNotMatch(h.body.textContent, /Kết quả phân tích ảnh/);
 });
 
 test("an automatically captured QR image decodes through the real backend pipeline into the bubble", async () => {
@@ -208,4 +273,31 @@ test("QR bubble shows the backend risk level with matching color", () => {
     assert.equal(bubble.style.borderColor, border);
     if (level === "GREEN") assert.match(bubble.textContent, /Kết quả không đảm bảo 100%/);
   }
+});
+
+test("scrolling out during scanning keeps results available when the image returns", () => {
+  const h = createHarness();
+  h.inspectSingleImage(h.img);
+  h.img.rect = { top: -400, bottom: -100, left: 20, right: 200 };
+  h.scroll();
+  assert.equal(h.body.children.length, 1);
+  assert.equal(h.body.children[0].style.display, "none");
+  h.analysisRequests()[0].callback({ ok: true, result });
+  assert.match(h.body.textContent, /1049840057/);
+  assert.equal(h.body.children[0].style.display, "none");
+  h.img.rect = { top: 50, bottom: 300, left: 20, right: 200 };
+  h.scroll();
+  assert.equal(h.body.children[0].style.display, "block");
+});
+
+test("inserting several photo wrappers in the same chat does not close a pending QR bubble", () => {
+  const h = createHarness();
+  h.startObserver();
+  h.inspectSingleImage(h.img);
+  h.insertMessageBatch();
+  assert.ok(!h.requests.some(request => request.message.type === "AUTOWATCH_RESET"));
+  assert.equal(h.body.children.length, 1);
+  h.analysisRequests()[0].callback({ ok: true, result });
+  assert.match(h.body.textContent, /1049840057/);
+  assert.equal(h.body.children[0].style.display, "block");
 });

@@ -328,10 +328,15 @@
 
   function showQrBubble(img, result) {
     closeQrBubble();
+    const hasQr = Boolean(result?.qr?.found);
+    const isImageResult = result && !result.error && !hasQr;
+    const headingText = !result || result.error
+      ? "Kiểm tra ảnh"
+      : hasQr ? "Thông tin mã QR" : "Kết quả phân tích ảnh";
     const bubble = document.createElement("div");
-    bubble.className = "antiscam-qr-bubble";
+    bubble.className = "antiscam-qr-bubble" + (isImageResult ? " antiscam-image-bubble" : "");
     bubble.setAttribute("role", "dialog");
-    bubble.setAttribute("aria-label", "Thông tin mã QR");
+    bubble.setAttribute("aria-label", headingText);
     Object.assign(bubble.style, {
       position: "fixed", zIndex: "2147483647", padding: "16px",
       boxSizing: "border-box", border: "1px solid #cbd5e1",
@@ -342,7 +347,7 @@
     const heading = document.createElement("div");
     Object.assign(heading.style, { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" });
     const title = document.createElement("strong");
-    title.textContent = "Thông tin mã QR";
+    title.textContent = headingText;
     const close = buildActionButton("Đóng", "NEUTRAL", closeQrBubble);
     heading.append(title, close);
     bubble.appendChild(heading);
@@ -370,6 +375,26 @@
         Object.assign(note.style, { margin: "6px 0 0", fontSize: "12px", color: "#475569" });
         bubble.appendChild(note);
       }
+    }
+    if (isImageResult) {
+      const appendDetail = (label, value) => {
+        if (!value) return;
+        const row = document.createElement("p");
+        row.style.margin = "10px 0 0";
+        const labelEl = document.createElement("strong");
+        labelEl.textContent = label + ": ";
+        const valueEl = document.createElement("span");
+        valueEl.textContent = value;
+        row.append(labelEl, valueEl);
+        bubble.appendChild(row);
+      };
+      appendDetail("Nhận định", result.headline);
+      appendDetail("Kịch bản", result.scenario?.name);
+      for (const reason of result.reasons || []) {
+        appendDetail("Lý do", reason.title || reason.message || reason.code);
+        appendDetail("Chi tiết", reason.evidence);
+      }
+      for (const tip of result.advice || []) appendDetail("Khuyến nghị", tip);
     }
     const qr = result?.qr;
     const rows = qr?.found ? [
@@ -414,7 +439,9 @@
       : result.error
         ? "Quét ảnh chưa thành công. Hãy kiểm tra kết nối và bấm Kiểm tra ảnh / QR để thử lại."
         : !qr?.found
-      ? "Chưa đọc được mã QR trong ảnh. Hãy thử ảnh rõ hơn."
+      ? result.coverage?.qr === "error"
+        ? "Kết quả phân tích nội dung ảnh. Chưa hoàn tất kiểm tra mã QR."
+        : "Kết quả phân tích nội dung ảnh. Chưa phát hiện mã QR trong ảnh."
       : qr.bin && !qr.valid
         ? "Mã kiểm tra VietQR không hợp lệ. Hãy xác minh thông tin."
         : rows.length === 0
@@ -431,9 +458,12 @@
       }
       const rect = img.getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) {
-        closeQrBubble();
+        // Zalo scrolls while inserting messages. Keep the bubble so the reply
+        // can update it and scrolling back can reveal it again.
+        bubble.style.display = "none";
         return;
       }
+      bubble.style.display = "block";
       const width = Math.min(340, window.innerWidth - 24);
       bubble.style.width = width + "px";
       const right = rect.right + 12;
@@ -462,8 +492,7 @@
   }
 
   function addQrInfoButton(bar, img, result) {
-    if (!result.qr?.found) return;
-    const btn = buildActionButton("Thông tin QR", "NEUTRAL", () => showQrBubble(img, result));
+    const btn = buildActionButton(result.qr?.found ? "Thông tin QR" : "Kết quả phân tích ảnh", "NEUTRAL", () => showQrBubble(img, result));
     btn.style.marginLeft = "8px";
     bar.appendChild(btn);
   }
@@ -547,7 +576,7 @@
 
     if (result.level === "GREEN") {
       clearImageDecoration(img);
-      if (result.qr?.found) addQrInfoButton(getOrCreateImageBar(img), img, result);
+      addQrInfoButton(getOrCreateImageBar(img), img, result);
       return;
     }
 
@@ -568,9 +597,10 @@
       boxShadow: `inset 0 0 0 2px ${isRed ? "#b91c1c" : "#b45309"}`,
     });
     const label = document.createElement("div");
+    const imageType = result.qr?.found ? "Mã QR" : "Ảnh";
     label.textContent = isRed
-      ? "Ảnh / QR nguy hiểm – đừng làm theo"
-      : "Ảnh / QR đáng ngờ – hãy xác minh";
+      ? imageType + " nguy hiểm – đừng làm theo"
+      : imageType + " đáng ngờ – hãy xác minh";
     const btn = buildActionButton("Xem giải thích", result.level, () => {
       const captured = captureImageSync(img);
       sendRuntimeMessage({
@@ -956,7 +986,6 @@
       }
 
       if (batch.length > 3) {
-        if (!switchedByHeader) resetForChatSwitch(nextKey);
         batch
           .slice(0, -RECENT_SCAN_COUNT)
           .forEach((n) => observedTextNodes.add(n));
