@@ -3,5 +3,10 @@
     "type": "domain",
     "value": "bcavneid.com",
     "note": "Tên miền giả mạo VNeID được Bộ Công an cảnh báo ngày 27/10/2026. Nguồn kiểm tra ngày 12/12/2026: https://www.bocongan.gov.vn/bai-viet/hai-phong-phong-an-ninh-mang-catp-hai-phong-canh-bao-gia-mao-he-thong-dinh-danh-dien-tu-bo-cong-an-de-lua-dao-nhan-dan-can-dac-biet-canh-giac-1793094207"
+  },
+  {
+    "type": "domain",
+    "value": "blocked-scam.invalid",
+    "note": "Tên miền giả lập dùng để kiểm tra luật phân tích URL."
   }
 ]

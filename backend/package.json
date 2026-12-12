@@ -25,7 +25,8 @@
     "jimp": "^2.3.0",
     "jsqr": "^1.4.0",
     "mssql": "^12.8.4",
-    "tesseract.js": "^7.0.0"
+    "tesseract.js": "^7.0.0",
+    "tldts": "^7.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

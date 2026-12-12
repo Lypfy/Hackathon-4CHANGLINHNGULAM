@@ -1,3 +1,4 @@
+// @ts-check
 import { readImage } from "../utils/imageInput.js";
 import { readText } from "./ocrService.js";
 import { describeQr, scanQr } from "./qrDecoder.js";
