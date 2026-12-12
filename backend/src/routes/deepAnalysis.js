@@ -4,7 +4,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import express, { Router } from "express";
 import { createExtensionAuth } from "../middleware/auth.js";
 import { deadline, runAnalysis } from "../services/orchestrator.js";
-import { analyzeBatchWithAi } from "../services/aiService.js";
+import { analyzeBatchWithAi, analyzeLinkContext } from "../services/aiService.js";
+import { listBrands } from "../services/db.js";
+import { analyzeLinks, validLinkInput } from "../services/linkAnalysis.js";
+import { checkGoogle } from "../services/safeBrowsing.js";
 import { retrieve } from "../services/ragService.js";
 import { analyzeUrl } from "../services/urlAnalyzer.js";
 import { assess, score } from "../services/scorer.js";
@@ -76,7 +79,7 @@ const services = {
   runAnalysis,
   analyzeBatchWithAi,
   retrieve,
-  analyzeUrl,
+  analyzeUrl, analyzeLinkContext, listBrands, checkGoogle,
   listScenarios,
   listTextRules,
   checkBlacklist,
@@ -100,7 +103,7 @@ export function createDeepAnalysisRouter(options = {}) {
   const activeRecipients = () => runtimeRecipients ?? readEnvRecipients();
 
   router.all(
-    ["/health", "/analyze", "/analyze-batch", "/settings/recipients", "/alert", "/alert/:requestId"],
+    ["/health", "/analyze", "/analyze-batch", "/analyze-links", "/settings/recipients", "/alert", "/alert/:requestId"],
     allowExtension,
   );
 
@@ -184,6 +187,22 @@ export function createDeepAnalysisRouter(options = {}) {
       checkLogged,
     });
     return response.set("Cache-Control", "no-store").json(result);
+  });
+
+  router.post("/analyze-links", requireApiKey, parseJson, async (request, response) => {
+    if (!validLinkInput(request.body)) return response.sendStatus(400);
+    const results = await analyzeLinks(request.body, AbortSignal.timeout(4500), deps);
+    const links = results.map(result => {
+      const requestId = randomUUID();
+      saveRequestMeta(requestId, {
+        level: result.level === "UNKNOWN" ? "YELLOW" : result.level,
+        scenarioName: "Đường link trên Zalo",
+        hash: createHash("sha256").update(result.url).digest("hex"),
+        checkLogged: Promise.resolve(false),
+      });
+      return {...result, requestId};
+    });
+    return response.set("Cache-Control","no-store").json({links});
   });
 
   router.post("/analyze-batch", requireApiKey, parseJson, async (request, response) => {

@@ -10,7 +10,7 @@ function normalizeText(value) {
 }
 
 /** @param {string} text */
-function activeClauses(text) {
+export function activeClauses(text) {
   // Find independent demands before applying the scope of a warning or denial.
   // Credential lists ("OTP, mật khẩu") remain together.
   const sentences = text.toLowerCase().normalize("NFC").split(
