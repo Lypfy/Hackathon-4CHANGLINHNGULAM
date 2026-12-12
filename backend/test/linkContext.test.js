@@ -93,3 +93,56 @@ test("same sender 5+5, debounce, flush, reset and split seven URLs",async () => 
   assert.notEqual(next.chat,"same display name");
   assert.notEqual(prior,next);
 });
+
+test("link context follows the latest ten incoming IDs and isolates historical clicks", async () => {
+  const calls=[],window={},url="https://a.example/";
+  const chrome={runtime:{sendMessage:async ({input})=>{
+    calls.push(input);
+    return {links:[{url,level:"GREEN",signals:[],quotes:[],missing:[]}]};
+  }}};
+  vm.runInNewContext(source("content/linkContext"),{window,chrome,URL,setTimeout,clearTimeout});
+  const ctx=window.linkContext;
+  const add=(id,urls=[])=>ctx.observe({id,chat:"room",sender:"a",text:String(id),urls});
+  ctx.setWindow([1,2,3,4,5,6,7,8,9,10]);
+  for(let i=1;i<=5;i++) add(i);
+  const entry=add(6,[url]);
+  for(let i=7;i<=10;i++) add(i);
+  ctx.setWindow([2,3,4,5,6,7,8,9,10,11]);
+  add(11);
+  await ctx.resolve(entry,url);
+  assert.deepEqual([...calls.at(-1).before],["2","3","4","5"]);
+  assert.deepEqual([...calls.at(-1).after],["7","8","9","10","11"]);
+  await ctx.resolve(add(0,[url]),url);
+  assert.equal(calls.at(-1).before.length+calls.at(-1).after.length,0);
+  assert.equal(entry.timer,null);
+  ctx.reset();
+});
+
+test("returning to a chat reuses only fresh results for the same link and context",async()=>{
+  let now=0, calls=0, online=true;
+  const window={}, url="https://bank.example/";
+  const chrome={runtime:{sendMessage:async ({input})=>{
+    calls++;
+    return online ? {links:[{url:input.urls[0],level:"RED",missing:[],signals:["URL_BLACKLIST"],quotes:[]}]} : null;
+  }}};
+  vm.runInNewContext(source("content/linkContext"),{window,chrome,URL,Date:{now:()=>now},setTimeout,clearTimeout});
+  const ctx=window.linkContext;
+  async function open(chat,after="OTP") {
+    ctx.reset();
+    ctx.setWindow(["link","next"]);
+    const entry=ctx.observe({chat,id:"link",text:url,urls:[url],sender:"a"});
+    ctx.observe({chat,id:"next",text:after,urls:[],sender:"a"});
+    return (await ctx.resolve(entry,url)).level;
+  }
+  assert.equal(await open("A"),"RED");
+  online=false;
+  assert.equal(await open("B"),"UNKNOWN");
+  assert.equal(await open("A"),"RED");
+  assert.equal(calls,2);
+  assert.equal(await open("A","changed"),"UNKNOWN");
+  online=true;
+  assert.equal(await open("A","changed"),"RED");
+  now=301000;
+  online=false;
+  assert.equal(await open("A"),"UNKNOWN");
+});

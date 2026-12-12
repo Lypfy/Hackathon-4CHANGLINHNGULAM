@@ -1,0 +1,81 @@
+<!doctype html><meta charset="utf-8">
+<output id="result">WAIT</output>
+<div id="messageViewContainer" data-chat-id="test"></div>
+<div id="chat" role="log" aria-label="Messages in Test"></div>
+<script>
+const textCalls=[],photos=[],links=[];
+const room=document.getElementById("messageViewContainer");
+function row(id,meta,outgoing=false,images=0) {
+  const node=document.createElement("div");
+  node.dataset.messageId=String(id);
+  node.dataset.senderId="one";
+  if(meta) {
+    node.role="row";
+    node.dataset.messageDirection=outgoing?"outgoing":"incoming";
+  } else node.className=outgoing?"chat-message me":"chat-message";
+  node.innerHTML='<div '+(meta?'dir="auto"':'data-id="div_ReceivedMsg_Text"')+'>OTP '+(meta?"M":"Z")+id+'</div>';
+  for(let i=0;i<images;i++){
+    const box=document.createElement("div");
+    box.dataset.testid="message_attachment";
+    box.innerHTML='<img width="100" src="../samples/qr-url.png?'+[meta,id,i].join("-")+'">';
+    node.append(box);
+  }
+  return node;
+}
+for(const meta of [false,true]){
+  const root=meta?chat:room;
+  for(let i=1;i<=12;i++) root.append(row(i,meta,false,i===1?1:i===9?15:0),row("out"+i,meta,true));
+}
+chrome.storage={local:{get(defaults,cb){cb({...defaults,autowatchEnabled:true,autoScanImagesEnabled:true})}},onChanged:{addListener(){}}};
+chrome.runtime={id:"test",async sendMessage(m,cb){
+  let reply={ok:true,result:{level:"GREEN"}};
+  if(m.type==="AUTOWATCH_ANALYZE_BATCH"){
+    textCalls.push(...m.items.map(item=>item.text));
+    reply.results=m.items.map(item=>({id:item.id,level:"GREEN"}));
+  }
+  if(m.type==="AUTOWATCH_ANALYZE") textCalls.push(m.text);
+  if(m.type==="AUTOWATCH_ANALYZE_IMAGE") photos.push(m.srcUrl);
+  if(m.type==="ANALYZE_LINKS") links.push(m.input);
+  cb?.(reply);
+  return reply;
+}};
+</script>
+<script src="../extension/content/autowatchShared.js"></script>
+<script src="../extension/content/zaloSelectors.js"></script>
+<script src="../extension/content/linkWarning.js"></script>
+<script src="../extension/content/linkContext.js"></script>
+<script src="../extension/content/linkNavigation.js"></script>
+<script src="../extension/content/zaloAutowatch.js"></script>
+<script src="../extension/content/metaReaders.js"></script>
+<script src="../extension/content/metaAutowatch.js"></script>
+<script>
+const wait=ms=>new Promise(done=>setTimeout(done,ms));
+(async()=>{
+  await wait(7500);
+  for(const meta of [false,true]){
+    const root=meta?chat:room;
+    const old=row(0,meta,false,1);
+    if(!meta) old.firstChild.innerHTML='<a href="https://old.example/">old</a>';
+    root.prepend(old);
+    root.append(row(13,meta));
+  }
+  await wait(1200);
+  for(const root of [chat,room]){
+    const rows=[...root.children];
+    root.replaceChildren(...rows.slice(0,4));
+    await wait(500);
+    root.replaceChildren(...rows.map(node=>row(node.dataset.messageId,root===chat,
+      node.dataset.messageId.startsWith("out"),node.dataset.messageId==="9"?15:0)));
+  }
+  await wait(1100);
+  room.dataset.chatId="next";
+  await wait(30);
+  room.replaceChildren(row(99,false));
+  await wait(1000);
+  const expected=["M","Z"].flatMap(prefix=>Array.from({length:11},(_,i)=>"OTP "+prefix+(i+3)));
+  expected.push("OTP Z99");
+  const ok=expected.sort().join()===textCalls.sort().join() && photos.length===30 &&
+    new Set(photos).size===30 && photos.every(url=>url.includes("-9-")) && !links.length;
+  result.textContent=ok?"PASS":"FAIL "+JSON.stringify({textCalls,photos,links});
+})();
+</script>

@@ -28,9 +28,11 @@
 <output id="result">WAIT</output>
 <script>
 const sent = [];
+let offline=false;
 window.chrome = window.chrome || {};
 chrome.runtime = {id:"mock",async sendMessage(m) {
   sent.push(m.type);
+  if(offline) return null;
   if(m.type==="ANALYZE_LINKS") return {links:m.input.urls.map((url,i)=>({
     url,level:i || m.input.text.includes("OTP")?"RED":"GREEN",signals:["OTP_REQUEST"],quotes:[],missing:[]
   }))};
@@ -57,7 +59,22 @@ setTimeout(()=>{
     badge?.textContent.includes("lừa đảo") && !badge.closest(".overflow-hidden") &&
     document.querySelectorAll(".antiscam-link").length===2 &&
     document.querySelector(".antiscam-link-summary")?.textContent.includes("1/2");
-  document.querySelector("#result").textContent=ok?"PASS":"FAIL "+sent.join(",");
+  const room=document.querySelector("#messageViewContainer");
+  const original=[...room.children].map(n=>n.cloneNode(true));
+  original.forEach(n=>n.querySelectorAll(".antiscam-link,.antiscam-link-summary").forEach(b=>b.remove()));
+  offline=true;
+  room.dataset.chatId="other";
+  room.replaceChildren();
+  setTimeout(()=>{
+    room.dataset.chatId="room";
+    room.replaceChildren(...original);
+    setTimeout(()=>{
+      const restored=room.querySelector(".chat-message .antiscam-link")?.textContent;
+      const passed=ok && sent.filter(t=>t==="ANALYZE_LINKS").length===2 &&
+        restored?.includes("lừa đảo") && room.querySelectorAll(".antiscam-link").length===2;
+      document.querySelector("#result").textContent=passed?"PASS":"FAIL "+restored+" "+sent.join(",");
+    },200);
+  },50);
 },300);
 </script>
 </html>

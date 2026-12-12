@@ -1,5 +1,5 @@
 (() => {
-  const { owner, readItem } = globalThis.metaReaders;
+  const { owner, readItem, incomingScope } = globalThis.metaReaders;
   const { passesLocalFilter, buildActionButton, captureImageSync, showQrBubble, closeQrBubble } = globalThis.autowatchShared;
   const defaults = {metaAutowatchEnabled:true, metaAutoScanImagesEnabled:true};
   const settings = {...defaults};
@@ -107,11 +107,23 @@
     if (!rec) {
       rec = {...item,epoch,target,key,image,started:false};
       records.set(target,rec);
+      if (item.kind === 'message' && item.root.dataset.messageId) {
+        rec.cache = conversations.get(item.scope).results;
+        rec.cacheKey = JSON.stringify([item.itemKey,image,key]);
+        if (rec.cache.has(rec.cacheKey)) {
+          rec.started = true;
+          render(rec,rec.cache.get(rec.cacheKey));
+        }
+      }
     }
     return rec;
   }
   function render(rec,result) {
     if (!valid(rec)) return;
+    if (result && rec.cache && !rec.cache.has(rec.cacheKey)) {
+      if (rec.cache.size >= 100) rec.cache.delete(rec.cache.keys().next().value);
+      rec.cache.set(rec.cacheKey,result);
+    }
     const bar = document.createElement('div');
     bar.dataset.famalertUi = '';
     Object.assign(bar.style,{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'6px',
@@ -164,6 +176,22 @@
     }
     return (excerpts.join(" ") || text).slice(0, 2000);
   }
+  const conversations = new WeakMap();
+  function recentMessages() {
+    const recent = new Set();
+    for (const scope of document.querySelectorAll('[role="grid"],[role="log"]')) {
+      const key = location.pathname + '|' + scope.getAttribute('aria-label');
+      let chat = conversations.get(scope);
+      if (chat?.key !== key) {
+        chat = {key, select:globalThis.autowatchShared.createRecentWindow(), results:new Map()};
+        conversations.set(scope,chat);
+      }
+      const rows = [...scope.querySelectorAll(owner)].filter(root => incomingScope(root) === scope);
+      for (const root of chat.select(rows,root => root.dataset.messageId || root)) recent.add(root);
+    }
+    return recent;
+  }
+
   async function scan() {
     if (!active) return;
     for (const rec of records.values()) {
@@ -171,14 +199,16 @@
           (rec.image && !settings.metaAutoScanImagesEnabled) ||
           ((visible.has(rec.root) || openImage === rec) && !valid(rec))) drop(rec);
     }
+    const recent = recentMessages();
     if (busy) return;
     const texts = [];
     let photo;
-    for (const root of visible) {
+    for (const root of new Set([...recent,...visible])) {
       if (!root.isConnected) {visible.delete(root);continue;}
-      if (!inView(root)) continue;
+      if (!recent.has(root) && !inView(root)) continue;
+      if (!recent.has(root) && incomingScope(root)) continue;
       const item = readItem(root);
-      if (!item) continue;
+      if (!item || (item.kind === 'message' && !recent.has(root))) continue;
       const shouldAnalyzeText = item.kind === 'message'
         ? passesLocalFilter(item.text)
         : item.text.trim().length >= 3;
@@ -188,7 +218,7 @@
       }
       if (settings.metaAutoScanImagesEnabled && !photo) {
         for (const img of item.images) {
-          if (!img.complete || Math.min(img.naturalWidth,img.naturalHeight)<90 || !inView(img)) continue;
+          if (!img.complete || Math.min(img.naturalWidth,img.naturalHeight)<90 || (item.kind !== "message" && !inView(img))) continue;
           const rec = make(item,img,imageKey(img),true);
           if (!rec.started) {photo=rec;break;}
         }
@@ -217,7 +247,7 @@
     active=settings.metaAutowatchEnabled;
     epoch++;
     if (active) {
-      mutations.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['href','src','srcset','aria-label','aria-hidden','hidden','data-message-direction']});
+      mutations.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['href','src','srcset','aria-label','aria-hidden','hidden','data-message-direction','data-message-id']});
       discover(document.body);
       document.addEventListener('load',schedule,true);
       window.addEventListener('scroll',schedule,true);

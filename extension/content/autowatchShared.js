@@ -258,5 +258,29 @@
     return bubble;
   }
 
-  globalThis.autowatchShared = { passesLocalFilter, buildActionButton, captureImageSync, showQrBubble, closeQrBubble };
+  function atChatBottom(row) {
+    for (let el = row?.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollHeight <= el.clientHeight || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+      return el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+    }
+    return false;
+  }
+
+  // Anchor on the newest ID so prepending history never fills empty slots.
+  function createRecentWindow() {
+    let ids = [];
+    return (rows, key) => {
+      const mounted = new Map(rows.map(row => [key(row), row]));
+      const keys = [...mounted.keys()];
+      const tail = keys.findLastIndex(id => ids.includes(id));
+      if (!ids.length || (tail < 0 && atChatBottom(rows.at(-1)))) {
+        ids = keys.slice(-10);
+      } else if (tail >= 0 && tail < keys.length - 1) {
+        ids = ids.slice(0,ids.indexOf(keys[tail])+1).concat(keys.slice(tail+1)).slice(-10);
+      }
+      return ids.map(id => mounted.get(id)).filter(Boolean);
+    };
+  }
+
+  globalThis.autowatchShared = { createRecentWindow, passesLocalFilter, buildActionButton, captureImageSync, showQrBubble, closeQrBubble };
 })();

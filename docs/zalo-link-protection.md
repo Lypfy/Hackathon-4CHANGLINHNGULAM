@@ -1,11 +1,19 @@
 # Bảo vệ đường link trên Zalo Web
 
+## Giới hạn tự quét trong hội thoại
+
+1. Dùng chung bộ nhớ 10 tin nhận gần nhất cho từng cuộc trò chuyện trên Zalo và Messenger. Bỏ qua tin tự gửi và các tin lịch sử được chèn ở đầu.
+2. Quét lần lượt các ảnh nội dung khi bật quét ảnh. Chia văn bản thành từng đợt tối đa 6 tin. Chỉ lấy ngữ cảnh link Zalo trong phạm vi trên, vẫn kiểm tra khi bấm link cũ.
+3. Kiểm thử bằng Node và trang mô phỏng Chrome với tin mới, lịch sử, album, chuyển phòng và bài đăng Facebook.
+
 ## Phạm vi và cách hoạt động
 
 Bật **Tự canh Zalo** để kiểm tra từng URL HTTP(S) trong tin nhận. Khi tắt, chức năng kiểm tra thủ công vẫn hoạt động. Extension không truy cập trang đích để phân tích hoặc giải mã chuyển hướng. Backend dùng danh sách chặn nội bộ, cấu trúc URL, danh mục thương hiệu và Gemini. Không cần khóa tra cứu URL riêng.
 
 1. Extension lấy địa chỉ đích thật, chỉ dùng nội dung hiển thị đầy đủ nếu Zalo không cung cấp địa chỉ cho `a.text-is-link`. Bỏ qua tài nguyên ảnh không có thao tác mở link.
 2. Giữ tối đa 5 tin trước và 5 tin sau của cùng người gửi trong cùng cuộc trò chuyện. Phân tích ngay khi có link, gom tin mới trong 2 giây và kiểm tra ngay nếu người dùng bấm link. Thiếu ID người gửi thì chỉ xét tin hiện tại và không tự nâng mức cảnh báo. Khi Zalo dựng lại cùng tin, dùng lại phân tích đang chạy hoặc kết quả có sẵn.
+   Khi quay lại hội thoại, extension dùng lại kết quả trong tối đa 5 phút nếu nhận diện được tin nhắn và nội dung, người gửi, URL cùng ngữ cảnh vẫn khớp. Bộ nhớ tạm nằm trong tab, tối đa 100 lô. Không lưu lỗi kết nối hay kết quả thiếu phân tích AI hoặc danh mục nội bộ. Link rút gọn chưa rõ đích vẫn giữ cảnh báo và yêu cầu chờ 10 giây.
+
 3. Background gửi tối đa 6 URL mỗi lô đến `POST /api/analyze-links`. Backend che dữ liệu nhạy cảm trước khi gửi AI, kiểm tra trích dẫn và áp luật riêng cho từng URL. Nếu có nhiều link và ít nhất một link đỏ, hiện thêm cảnh báo chung. Lỗi kết nối không được suy ra là an toàn.
 
 | Trạng thái | Điều kiện | Khi bấm link |

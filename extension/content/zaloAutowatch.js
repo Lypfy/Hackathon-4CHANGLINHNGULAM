@@ -12,7 +12,9 @@
   const EXCLUDED_IMG_ANCESTOR =
     ".zavatar, .avatar, [class*='avatar'], [class*='reaction'], [class*='emoji'], [class*='sticker']";
   const MAX_BATCH_ITEMS = 6;
-  const RECENT_SCAN_COUNT = 8;
+  let selectRecent = globalThis.autowatchShared.createRecentWindow();
+  let recent = new Set();
+  let previousTail;
   const DEBOUNCE_MS = 350;
   const MIN_INTERVAL_MS = 800;
   const MAX_CACHE_ENTRIES = 100;
@@ -31,7 +33,7 @@
   const pendingImageQueue = [];
   const resultCache = new Map();
   const imageCache = new Map();
-  const observedTextNodes = new WeakSet();
+  const observedTextNodes = new WeakMap();
   let observedImages = new WeakMap();
   const imageLoadListeners = new WeakSet();
   let activeImageRequest = null;
@@ -362,6 +364,10 @@
     addQrInfoButton(bar, img, result);
   }
 
+  function inRecentMessage(img) {
+    return !img.closest(SELECTORS.messageItem) || [...recent].some(node=>node.contains(img));
+  }
+
   function flushImageQueue() {
     if (!autowatchEnabled || !autoScanImagesEnabled || imageInFlight || pendingImageQueue.length === 0) {
       return;
@@ -371,7 +377,7 @@
       flushImageQueue();
       return;
     }
-    if (!isContentImage(item.img) || item.key !== getImageKey(item.img)) {
+    if (!inRecentMessage(item.img) || !isContentImage(item.img) || item.key !== getImageKey(item.img)) {
       flushImageQueue();
       return;
     }
@@ -391,7 +397,7 @@
         imageInFlight = false;
         activeImageRequest = null;
         const current = autowatchEnabled && autoScanImagesEnabled &&
-          reqEpoch === chatEpoch && item.img.isConnected &&
+          reqEpoch === chatEpoch && item.img.isConnected && inRecentMessage(item.img) &&
           item.key === getImageKey(item.img) && isContentImage(item.img);
         if (current) {
           if (!response?.ok || !response.result) {
@@ -444,10 +450,6 @@
       queued.key = key;
       return;
     }
-    if (pendingImageQueue.length >= 4) {
-      const dropped = pendingImageQueue.shift();
-      if (dropped) renderManualImageButton(dropped.img);
-    }
     applyImageAnalysisDecoration(img, null);
     pendingImageQueue.push({ img, key });
     flushImageQueue();
@@ -458,10 +460,8 @@
     if (!imageLoadListeners.has(img)) {
       imageLoadListeners.add(img);
       img.addEventListener("load", () => {
-        // Zalo can replace a placeholder or reuse the same URL for a sharper image.
-        imageCache.delete(getImageKey(img));
-        observedImages.delete(img);
-        inspectSingleImage(img, true);
+        if (!img.isConnected || !inRecentMessage(img)) return;
+        inspectSingleImage(img);
       });
     }
     if (!isContentImage(img)) return;
@@ -489,14 +489,6 @@
     if (elapsed < MIN_INTERVAL_MS) {
       scheduleFlush(MIN_INTERVAL_MS - elapsed);
       return;
-    }
-
-    if (pendingBatch.length > MAX_BATCH_ITEMS) {
-      const overflow = pendingBatch.splice(
-        0,
-        pendingBatch.length - MAX_BATCH_ITEMS,
-      );
-      overflow.forEach((item) => item.nodes.forEach(clearMessageStyle));
     }
 
     const items = pendingBatch.splice(0, MAX_BATCH_ITEMS);
@@ -573,9 +565,9 @@
     inspectMessageImages(node);
 
     const text = extractMessageText(node);
-    const entry = window.linkContext?.capture(node,text);
-    if (entry?.urls.length || observedTextNodes.has(node)) return;
-    observedTextNodes.add(node);
+    const entry = window.linkContext?.capture(node,text,currentChatKey);
+    if (entry?.urls.length || observedTextNodes.get(node) === text) return;
+    observedTextNodes.set(node,text);
     if (isMessageDismissed(node)) return;
     if (!passesLocalFilter(text)) return;
 
@@ -607,27 +599,49 @@
     scheduleFlush();
   }
 
-  function getContainerMessages() {
-    return [...document.querySelectorAll(SELECTORS.messageItem)].filter((n) =>
-      n.closest(SELECTORS.chatContainer),
-    );
+  function updateRecent() {
+    const rows = [...document.querySelectorAll(SELECTORS.messageItem)].filter(node =>
+      node.closest(SELECTORS.chatContainer) && !node.parentElement?.closest(SELECTORS.messageItem) &&
+      !node.closest(".me,[data-id^='div_SentMsg']") && !node.querySelector("[data-id^='div_SentMsg']"));
+    const id = window.linkContext?.messageId || (node => node.dataset.messageId || node);
+    // The header can change before Zalo replaces the previous conversation.
+    if (previousTail && rows.includes(previousTail.node) && id(previousTail.node) === previousTail.id) return;
+    previousTail = null;
+    const selected = selectRecent(rows,id);
+    recent = new Set(selected);
+    window.linkContext?.setWindow(selected.map(id));
+    for (let i = pendingBatch.length - 1; i >= 0; i--) {
+      const item = pendingBatch[i];
+      item.nodes = item.nodes.filter(node => {
+        if (recent.has(node)) return true;
+        clearMessageStyle(node);
+        observedTextNodes.delete(node);
+        return false;
+      });
+      if (!item.nodes.length) pendingBatch.splice(i,1);
+    }
+    for (let i = pendingImageQueue.length - 1; i >= 0; i--) {
+      const {img} = pendingImageQueue[i];
+      if (selected.some(node=>node.contains(img))) continue;
+      pendingImageQueue.splice(i,1);
+      observedImages.delete(img);
+      clearImageDecoration(img);
+    }
   }
 
   let stopNavigation;
   function startNavigation() {
     if (!stopNavigation && autowatchEnabled) {
-      stopNavigation = window.linkNavigation?.start(node=>window.linkContext.capture(node,extractMessageText(node)));
+      stopNavigation = window.linkNavigation?.start(node=>window.linkContext.capture(node,extractMessageText(node),currentChatKey));
     }
   }
 
   function scanRecentInContainer() {
     if (!autowatchEnabled) return;
+    currentChatKey ??= getChatKey();
     startNavigation();
-    const all = getContainerMessages();
-    all.slice(0, -RECENT_SCAN_COUNT).forEach((n) => {
-      observedTextNodes.add(n);
-    });
-    all.slice(-RECENT_SCAN_COUNT).forEach(enqueueMessage);
+    updateRecent();
+    recent.forEach(enqueueMessage);
   }
 
   function refreshImagesForModeChange() {
@@ -642,7 +656,7 @@
         .forEach((bar) => bar.remove());
       return;
     }
-    const recent = getContainerMessages().slice(-RECENT_SCAN_COUNT);
+    updateRecent();
     recent.forEach((node) => inspectMessageImages(node, { forceRefresh: true }));
   }
 
@@ -657,7 +671,13 @@
     closeQrBubble();
     stopNavigation?.();
     stopNavigation = null;
+    if (currentChatKey !== nextKey) {
+      const node = [...recent].at(-1);
+      previousTail = node && {node,id:window.linkContext?.entryFor(node)?.id};
+      selectRecent = globalThis.autowatchShared.createRecentWindow();
+    }
     window.linkContext?.reset();
+    recent.clear();
     currentChatKey = nextKey;
     startNavigation();
     chatEpoch += 1;
@@ -696,80 +716,17 @@
 
       if (!autowatchEnabled) return;
 
-      const batch = [];
-      for (const mutation of mutations) {
-        if (window.linkContext && mutation.type === "childList" && [...mutation.addedNodes,...mutation.removedNodes].every(
-          n => n instanceof Element && n.matches(".antiscam-link,.antiscam-link-summary")
-        )) continue;
-        if (window.linkContext && (mutation.type !== "attributes" || mutation.attributeName === "href" ||
-            mutation.attributeName?.startsWith("data-"))) {
-          const target = mutation.target?.parentElement && (mutation.target instanceof Element ? mutation.target : mutation.target.parentElement);
-          const parent = target?.closest(SELECTORS.messageItem);
-          if (parent && !target.closest(".antiscam-link,.antiscam-link-summary")) {
-            window.linkContext?.capture(parent,extractMessageText(parent));
-          }
-        }
-        if (mutation.type === "attributes" && mutation.target instanceof HTMLImageElement) {
-          const img = mutation.target;
-          if (img.closest(SELECTORS.chatContainer) && img.closest(SELECTORS.messageItem)) {
-            inspectSingleImage(img, true);
-          }
-          continue;
-        }
-        for (const added of mutation.addedNodes) {
-          if (!(added instanceof Element)) continue;
-          if (
-            added.classList.contains("antiscam-qr-bubble") ||
-            added.classList.contains("antiscam-img-bar") ||
-            added.classList.contains("antiscam-dismiss-btn") ||
-            added.classList.contains("antiscam-explain-btn")
-          ) {
-            continue;
-          }
-          if (added.tagName === "IMG") {
-            const parentMsg = added.closest(SELECTORS.messageItem);
-            if (parentMsg && parentMsg.closest(SELECTORS.chatContainer)) {
-              inspectMessageImages(parentMsg);
-            }
-            continue;
-          }
-          const items = added.matches(SELECTORS.messageItem)
-            ? [added]
-            : [...added.querySelectorAll(SELECTORS.messageItem)];
-          if (items.length === 0) {
-            const parentMsg = added.closest(SELECTORS.messageItem);
-            if (
-              parentMsg &&
-              parentMsg.closest(SELECTORS.chatContainer) &&
-              added.querySelector("img")
-            ) {
-              inspectMessageImages(parentMsg);
-            }
-          }
-          for (const item of items) {
-            if (item.closest(SELECTORS.chatContainer)) {
-              if (window.linkContext || !observedTextNodes.has(item)) {
-                batch.push(item);
-              } else {
-                inspectMessageImages(item);
-              }
-            }
-          }
-        }
-      }
-
-      if (batch.length > 3) {
-        batch
-          .slice(0, -RECENT_SCAN_COUNT)
-          .forEach((n) => observedTextNodes.add(n));
-        batch.slice(-RECENT_SCAN_COUNT).forEach(enqueueMessage);
-        return;
-      }
-
-      batch.forEach(enqueueMessage);
-      if (switchedByHeader && batch.length === 0) {
-        setTimeout(scanRecentInContainer, 150);
-      }
+      const ui = ".antiscam-link,.antiscam-link-summary,.antiscam-img-bar,.antiscam-explain-btn,.antiscam-dismiss-btn,.antiscam-qr-bubble";
+      const changed = mutations.some(m => {
+        const target = m.target instanceof Element ? m.target : m.target?.parentElement;
+        if (target?.closest(ui)) return false;
+        if (m.type !== "childList") return !!target?.closest(SELECTORS.chatContainer);
+        return [...m.addedNodes,...(m.removedNodes || [])].some(node =>
+          !(node instanceof Element && node.matches(ui)) &&
+          (target?.closest(SELECTORS.chatContainer) || (node instanceof Element &&
+            (node.matches(SELECTORS.chatContainer) || node.querySelector(SELECTORS.chatContainer)))));
+      });
+      if (changed || switchedByHeader) scanRecentInContainer();
     });
 
     observer.observe(document.body, {

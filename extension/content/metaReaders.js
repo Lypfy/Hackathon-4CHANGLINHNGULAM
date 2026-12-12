@@ -20,9 +20,9 @@
     if (!comment && !bodies.length && !root.closest('[role="feed"]')) return null;
     return {kind: comment ? 'comment' : 'post', scope: root, bodies};
   }
-  function messenger(root) {
+  function incomingScope(root) {
     const scope = root.closest('[role="grid"],[role="log"]');
-    if (!scope) return null;
+    if (!scope || root.closest(blocked) || ownerOf(root) !== root) return null;
     const name = scope.getAttribute('aria-label') || '';
     if (!/messages|tin nhắn|conversation|cuộc trò chuyện/i.test(name)) return null;
     const accessibilityLabel = [...root.querySelectorAll('[aria-label]')]
@@ -32,6 +32,11 @@
     const direction = root.getAttribute('data-message-direction');
     if (/(?:^|[\s,])(?:you sent|bạn đã gửi|bạn gửi|bạn:|you:)|tin nhắn do\s+bạn\s*gửi|message (?:sent )?by you/i.test(label) || direction === 'outgoing') return null;
     if (direction !== 'incoming' && !/^.{1,100}?\s(?:sent|đã gửi)\s*:|tin nhắn do\s+.+?\s*gửi lúc|message (?:sent )?by /i.test(label)) return null;
+    return scope;
+  }
+  function messenger(root) {
+    const scope = incomingScope(root);
+    if (!scope) return null;
     return {kind:'message', scope, bodies:owned(root,'[dir="auto"]').filter(el => !el.closest('button,[role="button"]'))};
   }
   function readItem(root) {
@@ -66,5 +71,5 @@
     return {root, scope:item.scope, scopeKey, itemKey, kind:item.kind, text:[...links,text.join(' ').trim()].filter(Boolean).join('\n'), images,
       textTargets: item.bodies.filter(body => !body.closest('h1,h2,h3,[role="heading"]') && body.textContent.trim())};
   }
-  globalThis.metaReaders = {owner,readItem};
+  globalThis.metaReaders = {owner,readItem,incomingScope};
 })();

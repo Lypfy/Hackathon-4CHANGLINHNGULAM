@@ -45,7 +45,59 @@
     for (const notify of listeners) notify(entry,url,view);
   }
 
+  let recentIds;
+  function setWindow(ids) {
+    recentIds = ids;
+    for (const entry of entries.values()) {
+      if (!ids.includes(entry.id) && entry.timer) discard(entry);
+    }
+  }
+
+  function neighbors(item,after = false) {
+    if (!item.sender) return [];
+    const ids = recentIds || [...entries.keys()];
+    const index = ids.indexOf(item.id);
+    if (index < 0) return []; // A manual click on an older link stays isolated.
+    const nearby = (after ? ids.slice(index+1) : ids.slice(0,index))
+      .map(id=>entries.get(id))
+      .filter(e=>e && current(e) && e.sender===item.sender && e.chat===item.chat && e.text);
+    return after ? nearby.slice(0,5) : nearby.slice(-5);
+  }
+
+  const scans = new Map();
+  const ttl = 5 * 60 * 1000;
+
+  function validRow(row,url) {
+    return row?.url===url && ["GREEN","RED","UNKNOWN","YELLOW"].includes(row.level) &&
+      [row.signals,row.missing,row.quotes].every(a=>Array.isArray(a) && a.every(s=>typeof s==="string"));
+  }
+
+  function analyze(entry,input) {
+    const send = () => chrome.runtime.sendMessage({type:"ANALYZE_LINKS",input}).catch(()=>null);
+    // DOM nodes cannot identify a message across conversation changes.
+    if (typeof entry.id !== "string") return send();
+    const chat = typeof entry.chat === "string" ? entry.chat : entry.cacheChat;
+    if (!chat && !entry.qid) return send();
+    const key = JSON.stringify([chat,entry.id,entry.sender,input]);
+    const cached = scans.get(key);
+    if (cached && cached.until > Date.now()) return cached.task;
+    if (scans.size >= 100) scans.delete(scans.keys().next().value);
+    const task = send().then(data=>{
+      const complete = input.urls.every((url,i)=>{
+        const row = data?.links?.[i];
+        return validRow(row,url) && row.missing.every(m=>m==="context") &&
+          (row.level!=="UNKNOWN" || row.signals.includes("URL_SHORTENER"));
+      });
+      if (!complete && scans.get(key)?.task===task) scans.delete(key);
+      return data;
+    });
+    scans.set(key,{task,until:Date.now()+ttl});
+    return task;
+  }
+
   function scan(entry) {
+    entry.before = neighbors(entry).map(e=>e.text);
+    entry.after = neighbors(entry,true).map(e=>e.text);
     clearTimeout(entry.timer);
     entry.timer = null;
     const revision = entry.revision;
@@ -54,14 +106,13 @@
       const input = {urls,text:entry.text,before:entry.before,after:[...entry.after],
         senderKnown:!!entry.sender,multiple:entry.urls.length>1};
       const task = (async () => {
-        const data = await chrome.runtime.sendMessage({type:"ANALYZE_LINKS",input}).catch(()=>null);
+        const data = await analyze(entry,input);
         // A detached message can be remounted after this response arrives.
         if (entries.get(entry.id) !== entry || entry.revision !== revision) return;
         for (const [index,url] of urls.entries()) {
           const row = data?.links?.[index];
           const domain = new URL(url).hostname;
-          if (row?.url !== url || !["GREEN","RED","UNKNOWN","YELLOW"].includes(row.level) ||
-              ![row.signals,row.missing,row.quotes].every(a=>Array.isArray(a) && a.every(s=>typeof s==="string"))) {
+          if (!validRow(row,url)) {
             update(entry,url,{...pending,domain,level:"UNKNOWN",missing:["backend"],waitMs:10000});
           } else {
             const {level,signals,quotes,missing,requestId} = row;
@@ -100,13 +151,11 @@
       return old;
     }
     if (old) discard(old);
-    const prior = item.sender ? [...entries.values()].filter(e=>current(e) && e.sender===item.sender && e.chat===item.chat) : [];
-    const entry = {...item,before:prior.slice(-5).map(e=>e.text),after:[],views:new Map(),tasks:new Map(),revision:0};
+    const entry = {...item,views:new Map(),tasks:new Map(),revision:0};
     entries.set(item.id,entry);
     if (item.node) nodes.set(item.node,entry);
-    if (!old && item.text) for (const e of prior.slice(-5)) {
-      if (!e.urls.length || !current(e) || e.after.length>=5) continue;
-      e.after.push(item.text);
+    if (!old && item.text) for (const e of neighbors(entry)) {
+      if (!e.urls.length || !e.tasks.size) continue;
       e.revision++;
       clearTimeout(e.timer);
       e.timer = setTimeout(()=>scan(e),2000);
@@ -116,7 +165,10 @@
     if (entry.urls.length) {
       for (const url of entry.urls) entry.views.set(url,{...pending,domain:new URL(url).hostname});
       paint(entry);
-      scan(entry);
+      // Let the rest of this DOM batch supply the following messages before sending.
+      if (entry.sender && recentIds?.includes(entry.id) && recentIds.at(-1)!==entry.id) {
+        entry.timer = setTimeout(()=>scan(entry),0);
+      } else scan(entry);
     }
     if (entries.size>100) {
       const first = entries.values().next().value;
@@ -132,7 +184,12 @@
     return node;
   }
 
-  function capture(node,text) {
+  function messageId(node) {
+    const frame = node.closest("[data-qid]") || node.querySelector?.("[data-qid]");
+    return node.dataset.messageId || node.dataset.msgId || frame?.dataset.qid || node;
+  }
+
+  function capture(node,text,cacheChat) {
     // Keep previews and sender metadata on the wrapper when Zalo nests received text.
     node = messageNode(node);
     const container = node.closest(selectors.chatContainer);
@@ -143,11 +200,11 @@
       if (url) urls.add(url.href);
     }
     const sender = node.dataset;
-    const frame = node.closest("[data-qid]") || node.querySelector?.("[data-qid]");
-    const id = sender.messageId || sender.msgId || frame?.dataset.qid || node;
+    const id = messageId(node);
     const previous = nodes.get(node);
     if (previous && previous.id!==id) discard(previous);
-    return observe({node,id,chat:container.dataset.chatId || container,
+    return observe({node,id,chat:container.dataset.chatId || container,cacheChat,
+      qid:!sender.messageId && !sender.msgId && typeof id==="string",
       sender:sender.senderId || sender.uid || null,urls:[...urls],text:text.slice(0,2000)});
   }
 
@@ -162,9 +219,10 @@
   }
 
   function reset() {
+    recentIds = null;
     for (const e of entries.values()) discard(e);
   }
-  window.linkContext = {observe,resolve,reset,capture,targetUrl,panel,
+  window.linkContext = {observe,resolve,reset,setWindow,messageId,capture,targetUrl,panel,
     entryFor:node=>nodes.get(messageNode(node.closest(selectors.messageItem))),
     onChange(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
 })();

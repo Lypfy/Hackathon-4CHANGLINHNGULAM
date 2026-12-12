@@ -302,3 +302,16 @@ test("inserting several photo wrappers in the same chat does not close a pending
   assert.match(h.body.textContent, /1049840057/);
   assert.equal(h.body.children[0].style.display, "block");
 });
+
+test("incoming window ignores prepends, survives remounts and advances on append", () => {
+  const context = vm.createContext({});
+  vm.runInContext(readFileSync(new URL("../../extension/content/autowatchShared.js", import.meta.url),"utf8"),context);
+  const recent = context.autowatchShared.createRecentWindow();
+  const select = ids => [...recent(ids.map(id=>({id})),row=>row.id)].map(row=>row.id);
+  assert.deepEqual(select([5,6]),[5,6]);
+  assert.deepEqual(select([1,2,3,4,5,6]),[5,6]);
+  assert.deepEqual(select([1,2,3]),[]);
+  assert.deepEqual(select([4,5,6,7]),[5,6,7]);
+  assert.deepEqual(select([4,5,6,8]),[5,6,8]); // Last message was removed.
+  assert.deepEqual(select(Array.from({length:16},(_,i)=>i+1).filter(id=>id!==7)),[6,8,9,10,11,12,13,14,15,16]);
+});
