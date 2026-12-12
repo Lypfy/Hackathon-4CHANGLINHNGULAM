@@ -1,7 +1,10 @@
-export type Risk = "red" | "yellow" | "green";
+/** @typedef {'red' | 'yellow' | 'green'} Risk */
 
-export interface ScanResult {
-  risk: Risk;
-  signals: string[];
-  action: string;
-}
+/**
+ * @typedef {Object} ScanResult
+ * @property {Risk} risk
+ * @property {string[]} signals
+ * @property {string} action
+ */
+
+export {};

@@ -39,4 +39,10 @@ try {
 node --test --test-name-pattern="^retrieve" test/ragService.test.js
 ```
 
-`npm.cmd test` hiện vẫn là bộ test API tại `scans.test.ts`; dùng `test:rag` cho bộ RAG và `test:seed` cho seed.
+`npm.cmd test` chạy các file `test/*.test.js`. Dùng `npm.cmd run test:rag` để nạp `.env` cho test tích hợp RAG hoặc `npm.cmd run test:seed` để chạy riêng các test seed.
+
+## Kiểm tra OCR và Gemini
+
+Chạy từ thư mục gốc repo bằng `node --test backend/test/ocrAndAi.test.js`. Test OCR chạy Tesseract trên 5 ảnh hội thoại và so khớp URL đã đọc với `samples/expected.json`.
+
+Nếu có `GEMINI_API_KEY` trong môi trường hoặc `backend/.env`, test gọi Gemini thật cho 20 mẫu giả lập gồm tin nhắn, link, ảnh hội thoại và biên lai. Tất cả mẫu trong nhóm lừa đảo phải có mức vàng hoặc đỏ. Một ca riêng kiểm tra Gemini vẫn trả `AiReport` khi `docs` rỗng. Khi thiếu API key, Node ghi nhận hai ca Gemini là bỏ qua và vẫn chạy OCR.

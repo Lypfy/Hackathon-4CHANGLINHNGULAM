@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { readText } from '../src/services/ocrService.js';
 import { readImage } from '../src/utils/imageInput.js';
@@ -21,6 +22,17 @@ try {
 const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
 const liveOptions = { skip: hasGemini ? false : 'GEMINI_API_KEY is required for live Gemini tests', timeout: 180_000 };
 const imageFor = async row => ({ buffer: await readFile(new URL(row.file, sampleRoot)), mimeType: 'image/png' });
+
+async function analyzeLive(input, t) {
+  try {
+    return await analyzeWithAi(input);
+  } catch (error) {
+    if (!error.message.includes('(HTTP 429)')) throw error;
+    t.diagnostic('Gemini rate limit reached. Waiting 60 seconds before retrying this sample once.');
+    await delay(60_000);
+    return analyzeWithAi(input);
+  }
+}
 
 test('OCR extracts the exact URL from at least 4 of 5 chat screenshots', { timeout: 60_000 }, async t => {
   const screenshots = samples.filter(row => row.category === 'zalo_image');
@@ -67,7 +79,7 @@ test('Gemini returns 20 valid AiReports and flags scam samples', liveOptions, as
     scams += Number(isScam);
     try {
       const image = row.file ? await imageFor(row) : undefined;
-      const report = await analyzeWithAi({ text: row.text ?? row.url ?? '', image, docs });
+      const report = await analyzeLive({ text: row.text ?? row.url ?? '', image, docs }, t);
       assertReport(report);
       valid++;
       if (isScam) {
@@ -88,11 +100,11 @@ test('Gemini returns 20 valid AiReports and flags scam samples', liveOptions, as
   assert.deepEqual(greenScams, []);
 });
 
-test('Gemini returns an AiReport with an empty RAG context', liveOptions, async () => {
-  const report = await analyzeWithAi({
+test('Gemini returns an AiReport with an empty RAG context', liveOptions, async t => {
+  const report = await analyzeLive({
     text: 'Một người xưng cán bộ điều tra, cáo buộc tôi liên quan vụ án và yêu cầu chuyển tiền tiết kiệm để xác minh.',
     docs: [],
-  });
+  }, t);
   assertReport(report);
   assert.equal(report.scenarioId, 'SC001');
   assert.notEqual(report.risk, 'green');

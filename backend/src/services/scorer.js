@@ -1,12 +1,11 @@
-import type { ScanResult } from "../types/scan.ts";
-
-const rules: Array<[phrases: string[], reason: string]> = [
+const rules = [
   [["otp", "mật khẩu"], "Có nhắc tới mã OTP hoặc mật khẩu."],
   [["chuyển tiền", "chuyển khoản", "đặt cọc"], "Có yêu cầu liên quan đến chuyển tiền."],
   [["gấp", "ngay lập tức", "trong 5 phút"], "Nội dung có dấu hiệu thúc giục."],
 ];
 
-export function assess(text: string): ScanResult {
+/** @param {string} text @returns {import('../types/scan.js').ScanResult} */
+export function assess(text) {
   const normalized = text.toLowerCase().normalize("NFC");
   const signals = rules
     .filter(([phrases]) => phrases.some(phrase => normalized.includes(phrase)))

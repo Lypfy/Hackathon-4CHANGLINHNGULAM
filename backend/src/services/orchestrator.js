@@ -1,10 +1,10 @@
-import { readImage } from "../utils/imageInput.ts";
-import type { ScanResult } from "../types/scan.ts";
+import { readImage } from "../utils/imageInput.js";
 import { readText } from "./ocrService.js";
-import { describeQr, scanQr } from "./qrDecoder.ts";
-import { assess } from "./scorer.ts";
+import { describeQr, scanQr } from "./qrDecoder.js";
+import { assess } from "./scorer.js";
 
-export async function assessImage(buffer: Buffer, mimeType: string): Promise<ScanResult> {
+/** @param {Buffer} buffer @param {string} mimeType @returns {Promise<import('../types/scan.js').ScanResult>} */
+export async function assessImage(buffer, mimeType) {
   const image = await readImage(buffer, mimeType);
 
   const qr = scanQr(image);
