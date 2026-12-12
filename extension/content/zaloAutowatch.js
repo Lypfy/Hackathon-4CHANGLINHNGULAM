@@ -45,7 +45,7 @@
   const resultCache = new Map();
   const imageCache = new Map();
   const observedTextNodes = new WeakSet();
-  const observedImages = new WeakSet();
+  let observedImages = new WeakSet();
 
   function hashText(text) {
     let h = 2166136261;
@@ -769,6 +769,7 @@
     if (changes.autowatchEnabled) {
       autowatchEnabled = Boolean(changes.autowatchEnabled.newValue);
       if (autowatchEnabled) {
+        observedImages = new WeakSet();
         scanRecentInContainer();
       } else {
         resetForChatSwitch(currentChatKey);

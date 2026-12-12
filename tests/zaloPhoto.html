@@ -10,17 +10,27 @@
 </div>
 <output id="result">PENDING</output>
 <script>
-  chrome.runtime = { id: "test" };
+  let onSettingsChanged;
+  chrome.runtime = { id: "test", sendMessage() {} };
   chrome.storage = {
     local: { get(defaults, callback) { callback({ ...defaults, autowatchEnabled: true }); } },
-    onChanged: { addListener() {} }
+    onChanged: { addListener(callback) { onSettingsChanged = callback; } }
   };
 </script>
 <script src="../extension/content/zaloSelectors.js"></script>
 <script src="../extension/content/zaloAutowatch.js"></script>
 <script>
-  const buttons = document.querySelectorAll(".antiscam-img-bar button");
+  function hasOnlyPhotoButton() {
+    const buttons = document.querySelectorAll(".antiscam-img-bar button");
+    return buttons.length === 1 && buttons[0].closest("#photo") &&
+      buttons[0].textContent === "Kiểm tra ảnh / QR";
+  }
+
+  const visibleOnOpen = hasOnlyPhotoButton();
+  onSettingsChanged({ autowatchEnabled: { newValue: false } }, "local");
+  const hiddenWhenDisabled = !document.querySelector(".antiscam-img-bar");
+  onSettingsChanged({ autowatchEnabled: { newValue: true } }, "local");
   document.querySelector("#result").textContent =
-    buttons.length === 1 && buttons[0].closest("#photo") && buttons[0].textContent === "Kiểm tra ảnh / QR"
+    visibleOnOpen && hiddenWhenDisabled && hasOnlyPhotoButton()
       ? "PASS" : "FAIL";
 </script>
