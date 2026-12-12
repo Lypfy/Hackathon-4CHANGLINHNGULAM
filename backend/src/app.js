@@ -1,5 +1,8 @@
+// @ts-check
 import express from "express";
 import scans from "./routes/analyze.js";
+
+import deepAnalysis from "./routes/deepAnalysis.js";
 
 export function createApp() {
   const app = express();
@@ -7,9 +10,11 @@ export function createApp() {
 
   app.get("/health", (_request, response) => response.json({ status: "ok" }));
   app.use("/api/v1/scans", scans);
+  app.use("/api", deepAnalysis);
 
   app.use((_request, response) => response.status(404).json({ detail: "Không tìm thấy API." }));
-  app.use((error, _request, response, next) => {
+  /** @type {import("express").ErrorRequestHandler} */
+  const handleError = (error, _request, response, next) => {
     if (response.headersSent) return next(error);
     if (error?.type === "entity.parse.failed") {
       return response.status(400).json({ detail: "JSON không hợp lệ." });
@@ -20,9 +25,9 @@ export function createApp() {
     if (typeof error?.status === "number" && error.status >= 400 && error.status < 500) {
       return response.status(error.status).json({ detail: "Không đọc được nội dung gửi lên." });
     }
-    console.error(error);
     return response.status(500).json({ detail: "Lỗi máy chủ." });
-  });
+  };
+  app.use(handleError);
 
   return app;
 }

@@ -96,7 +96,7 @@ async function recognizeWithTimeout(worker, buffer, timeoutMs) {
   }
 }
 
-/** @param {import('../utils/imageInput.js').ScanImage | Buffer | Uint8Array} image */
+/** @param {import("../utils/imageInput.js").ScanImage | Buffer | Uint8Array} image */
 export async function readText(image, ctx = {}) {
   if (ocrBusy) throw new ImageScanError(429, "Đang đọc một ảnh khác. Hãy thử lại sau.");
   ocrBusy = true;

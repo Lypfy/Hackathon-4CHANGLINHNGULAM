@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { readText } from '../src/services/ocrService.js';
 import { readImage } from '../src/utils/imageInput.js';
 import { analyzeWithAi } from '../src/services/aiService.js';
+import { assessDeep } from '../src/services/orchestrator.js';
 
 const sampleRoot = new URL('../../samples/', import.meta.url);
 const readJson = async url => JSON.parse(await readFile(url, 'utf8'));
@@ -21,15 +22,17 @@ try {
 
 const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
 const liveOptions = { skip: hasGemini ? false : 'GEMINI_API_KEY is required for live Gemini tests', timeout: 180_000 };
-const imageFor = async row => ({ buffer: await readFile(new URL(row.file, sampleRoot)), mimeType: 'image/png' });
+const imageFor = async row => (await readFile(new URL(row.file, sampleRoot))).toString('base64');
 
 async function analyzeLive(input, t) {
   try {
     return await analyzeWithAi(input);
   } catch (error) {
-    if (!error.message.includes('(HTTP 429)')) throw error;
-    t.diagnostic('Gemini rate limit reached. Waiting 60 seconds before retrying this sample once.');
-    await delay(60_000);
+    const rateLimited = error.message.includes('(HTTP 429)');
+    if (!rateLimited && !error.message.includes('(HTTP 503)')) throw error;
+    const wait = rateLimited ? 60_000 : 2000;
+    t.diagnostic(`Gemini returned a temporary error. Retrying this sample once after ${wait / 1000}s.`);
+    await delay(wait, undefined, { signal: t.signal });
     return analyzeWithAi(input);
   }
 }
@@ -39,8 +42,8 @@ test('OCR extracts the exact URL from at least 4 of 5 chat screenshots', { timeo
   assert.equal(screenshots.length, 5);
   let hits = 0;
   for (const row of screenshots) {
-    const { buffer, mimeType } = await imageFor(row);
-    const text = await readText(await readImage(buffer, mimeType));
+    const buffer = await readFile(new URL(row.file, sampleRoot));
+    const text = await readText(await readImage(buffer, 'image/png'));
     const links = text.match(/https?:\/\/[a-z0-9.-]+(?:\/[a-z0-9/_?&=.-]*)?/gi) ?? [];
     const hit = links.includes(row.expected.visibleUrl);
     hits += Number(hit);
@@ -53,14 +56,35 @@ test('OCR extracts the exact URL from at least 4 of 5 chat screenshots', { timeo
 function assertReport(report) {
   const json = JSON.stringify(report);
   const parsed = JSON.parse(json);
-  assert.deepEqual(Object.keys(parsed).sort(), ['action', 'isReceipt', 'risk', 'scenarioId', 'signals']);
-  assert.ok(['red', 'yellow', 'green'].includes(parsed.risk));
-  assert.ok(Array.isArray(parsed.signals) && parsed.signals.every(signal => typeof signal === 'string'));
-  assert.ok(typeof parsed.action === 'string' && parsed.action.trim());
+  assert.deepEqual(Object.keys(parsed).sort(), ['advice', 'confidence', 'extracted', 'isReceipt', 'level', 'receiptFindings', 'redFlags', 'scenarioId', 'summaryForElder', 'usedDocIds']);
+  assert.ok(['RED', 'YELLOW', 'GREEN'].includes(parsed.level));
+  assert.ok(Number.isFinite(parsed.confidence) && parsed.confidence >= 0 && parsed.confidence <= 1);
+  for (const list of [parsed.redFlags, parsed.advice, parsed.receiptFindings, parsed.extracted.phones, parsed.extracted.urls]) {
+    assert.ok(Array.isArray(list) && list.every(item => typeof item === 'string'));
+  }
+  assert.ok(Array.isArray(parsed.usedDocIds) && parsed.usedDocIds.every(Number.isInteger));
+  assert.deepEqual(Object.keys(parsed.extracted).sort(), ['amounts', 'bankAccounts', 'phones', 'urls']);
+  assert.ok(Array.isArray(parsed.extracted.amounts) && parsed.extracted.amounts.every(Number.isFinite));
+  assert.ok(Array.isArray(parsed.extracted.bankAccounts) && parsed.extracted.bankAccounts.every(row => typeof row.bank === 'string' && typeof row.account === 'string'));
+  assert.ok(typeof parsed.summaryForElder === 'string' && parsed.summaryForElder.trim());
   assert.ok(parsed.scenarioId === null || scenarioIds.has(parsed.scenarioId));
   assert.equal(typeof parsed.isReceipt, 'boolean');
   assert.doesNotMatch(json, /an\s+toàn/iu);
 }
+
+test('deep scan preserves the local warning and passes empty docs to AI after a RAG error', async () => {
+  const baseline = { risk: 'red', signals: ['Dấu hiệu theo luật'], action: 'Dừng giao dịch.' };
+  const report = { level: 'YELLOW', redFlags: [], isReceipt: false };
+  const result = await assessDeep({ ocrText: 'Yêu cầu chuyển tiền' }, baseline, {
+    retrieve: async () => { throw new Error('SQL offline'); },
+    analyzeWithAi: async ({ docs, ocrText }) => {
+      assert.deepEqual(docs, []);
+      assert.equal(ocrText, 'Yêu cầu chuyển tiền');
+      return report;
+    },
+  });
+  assert.deepEqual(result, { ...baseline, aiReport: report, coverage: { rag: 'error', ai: 'ok' } });
+});
 
 test('Gemini returns 20 valid AiReports and flags scam samples', liveOptions, async t => {
   const chatIds = new Set(['zalo-bank-link', 'zalo-vneid-link']);
@@ -68,7 +92,7 @@ test('Gemini returns 20 valid AiReports and flags scam samples', liveOptions, as
   assert.equal(cases.length, 20);
   // Give every sample the same context so the test never selects docs based on its expected answer.
   const docs = articles.filter(row => ['KB001', 'KB004', 'KB007', 'KB046'].includes(row.id))
-    .map(row => ({ scenarioId: row.scenario_id, title: row.title, content: row.content }));
+    .map(row => ({ id: row.id, scenarioId: row.scenario_id, title: row.title, content: row.content }));
   const failures = [];
   const greenScams = [];
   let scams = 0;
@@ -78,17 +102,18 @@ test('Gemini returns 20 valid AiReports and flags scam samples', liveOptions, as
     const isScam = row.category !== 'normal_message';
     scams += Number(isScam);
     try {
-      const image = row.file ? await imageFor(row) : undefined;
-      const report = await analyzeLive({ text: row.text ?? row.url ?? '', image, docs }, t);
+      const imageBase64 = row.file ? await imageFor(row) : undefined;
+      const report = await analyzeLive({ text: row.text ?? row.url ?? '', imageBase64, docs }, t);
       assertReport(report);
+      assert.ok(report.usedDocIds.every(id => [1, 4, 7, 46].includes(id)));
       valid++;
       if (isScam) {
-        if (report.risk === 'green') greenScams.push(row.id);
+        if (report.level === 'GREEN') greenScams.push(row.id);
         else flagged++;
       }
       assert.equal(report.isReceipt, row.category === 'receipt_image');
-      if (row.category === 'receipt_image') assert.match(report.action, /trực tiếp trên app ngân hàng/iu);
-      t.diagnostic(`${row.id}: ${report.risk}, receipt=${report.isReceipt}`);
+      if (row.category === 'receipt_image') assert.match(report.advice.join(' '), /trực tiếp trên app ngân hàng/iu);
+      t.diagnostic(`${row.id}: ${report.level}, receipt=${report.isReceipt}`);
     } catch (error) {
       failures.push(`${row.id}: ${error.message}`);
     }
@@ -107,5 +132,6 @@ test('Gemini returns an AiReport with an empty RAG context', liveOptions, async 
   }, t);
   assertReport(report);
   assert.equal(report.scenarioId, 'SC001');
-  assert.notEqual(report.risk, 'green');
+  assert.notEqual(report.level, 'GREEN');
+  assert.deepEqual(report.usedDocIds, []);
 });

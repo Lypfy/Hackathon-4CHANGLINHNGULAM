@@ -15,8 +15,8 @@ test("extractUrls and extractPhonesAndAccounts extract up to 3 URLs, phones and 
 
   assert.deepEqual(extractUrls(sample), [
     "https://vcb-xacminh.top/login?ref=1",
-    "http://scam.test",
-    "https://a.test",
+    "http://scam.test/",
+    "https://a.test/",
   ]);
   assert.deepEqual(extractPhonesAndAccounts(sample), {
     phones: ["0901234567", "0987654321"],
@@ -59,7 +59,7 @@ test("ocrService reuses a single worker across calls and resets after a timeout"
   const second = await ocrImage(png, { workerFactory, timeoutMs: 500 });
 
   assert.equal(created, 2);
-  assert.deepEqual(first.urls, ["https://vcb-xacminh.top"]);
+  assert.deepEqual(first.urls, ["https://vcb-xacminh.top/"]);
   assert.deepEqual(first.phones, ["0901234567"]);
   assert.deepEqual(first.accounts, ["9988776655"]);
   assert.equal(second.text, first.text);

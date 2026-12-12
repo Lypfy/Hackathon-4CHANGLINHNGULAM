@@ -1,0 +1,39 @@
+/** @typedef {'RED'|'YELLOW'|'GREEN'} Level */
+/** @typedef {{ source: 'sidepanel'|'contextmenu'|'autowatch', text?: string, url?: string, imageBase64?: string }} AnalyzeInput */
+/** @typedef {{ code: string, severity: 'critical'|'warning'|'info', message: string, evidence?: string }} Reason */
+/** @typedef {'ok'|'error'|'skipped'} CoverageStatus */
+/** @typedef {Record<'ai'|'url'|'qr'|'ocr'|'rag'|'blacklist', CoverageStatus>} Coverage */
+/**
+ * @typedef {object} ScoringAiReport
+ * @property {Level} [level]
+ * @property {Lowercase<Level>} [risk]
+ * @property {number} [confidence]
+ * @property {boolean} [isReceipt]
+ * @property {string | null} [scenarioId]
+ */
+/** @typedef {Reason | { type: 'domain'|'phone'|'account', value: string }} BlacklistHit */
+/**
+ * @typedef {object} ScoreInput
+ * @property {{ reasons: Reason[] }[]} [urlReports]
+ * @property {{ reasons: Reason[] } | null} [qrReport]
+ * @property {ScoringAiReport | null} [aiReport]
+ * @property {BlacklistHit[]} [blacklistHits]
+ * @property {Partial<Coverage>} [coverage]
+ * @property {AnalyzeInput["source"]} source
+ */
+/** @typedef {Pick<AnalysisResult, 'level'|'headline'|'reasons'|'advice'|'scenario'|'speechText'>} ScoreResult */
+/**
+ * @typedef {object} AnalysisResult
+ * @property {string} requestId
+ * @property {'mock'} mode
+ * @property {Level} level
+ * @property {string} headline
+ * @property {Reason[]} reasons
+ * @property {string[]} advice
+ * @property {{ id: string, name: string } | null} scenario
+ * @property {string} speechText
+ * @property {Coverage} coverage
+ * @property {{ title: string, source: string, url: string }[]} citations
+ * @property {null} qr
+ */
+export {};
