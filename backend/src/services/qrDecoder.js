@@ -264,6 +264,13 @@ export async function decodeVietQr(imageInput, ctx = {}) {
 export function checkQrMismatch(qrReport, extracted) {
   if (!qrReport?.found || !qrReport?.valid || !extracted) return [];
   const reasons = [];
+  const ambiguous = () => {
+    if (!reasons.some(reason => reason.code === "QR_REFERENCE_AMBIGUOUS")) reasons.push({
+      code: "QR_REFERENCE_AMBIGUOUS",
+      severity: "warning",
+      message: "Nội dung có nhiều thông tin thanh toán khác nhau. Hãy xác minh đúng người nhận và số tiền cần chuyển.",
+    });
+  };
 
   const mentionedBanks = [
     ...(Array.isArray(extracted.banks) ? extracted.banks : []),
@@ -273,10 +280,11 @@ export function checkQrMismatch(qrReport, extracted) {
   if (mentionedBanks.length > 0 && (qrReport.bank || mentionedBanks.every(name => /^\d{6}$/.test(name)))) {
     const qrBankNorm = normalizeBank(qrReport.bank ?? "");
     const qrBin = qrReport.bin ?? "";
-    const matched = mentionedBanks.some(bankName => {
+    const matchesBank = bankName => {
       const norm = normalizeBank(bankName);
       return (qrBankNorm && (norm === qrBankNorm || qrReport.aliases?.some(alias => normalizeBank(alias) === norm))) || (qrBin && bankName.includes(qrBin));
-    });
+    };
+    const matched = mentionedBanks.some(matchesBank);
     if (!matched) {
       const qrLabel = qrReport.bank ?? `BIN ${qrReport.bin}`;
       reasons.push({
@@ -285,13 +293,18 @@ export function checkQrMismatch(qrReport, extracted) {
         message: `Ngân hàng trong nội dung (${mentionedBanks[0]}) không khớp với mã VietQR (${qrLabel}).`,
         evidence: `bank:${mentionedBanks[0]}!=${qrLabel}`,
       });
-    }
+    } else if (!mentionedBanks.every(matchesBank)) ambiguous();
   }
 
-  const mentionedAccounts = [
+  const accountReferences = [
     ...(Array.isArray(extracted.accounts) ? extracted.accounts : []),
     ...(extracted.account ? [extracted.account] : []),
   ].map(normalizeAccount).filter(Boolean);
+  const mentionedAccounts = accountReferences.filter(account => account.length > 4);
+  if (accountReferences.some(account => account.length <= 4)) reasons.push({
+    code: "QR_REFERENCE_INCOMPLETE", severity: "warning",
+    message: "Thông tin tài khoản đối chiếu chưa đầy đủ. Hãy xác minh trên ứng dụng ngân hàng.",
+  });
 
   if (mentionedAccounts.length > 0 && qrReport.account) {
     const qrAccountNorm = normalizeAccount(qrReport.account);
@@ -305,7 +318,19 @@ export function checkQrMismatch(qrReport, extracted) {
         message: `Số tài khoản trong nội dung (${maskedText}) không khớp với tài khoản nhận trong VietQR (${maskedQr}).`,
         evidence: `account:${maskedText}!=${maskedQr}`,
       });
-    }
+    } else if (!mentionedAccounts.every(acc => acc === qrAccountNorm)) ambiguous();
+  }
+
+  const suffixes = (Array.isArray(extracted.accountLast4) ? extracted.accountLast4 : [])
+    .filter(value => typeof value === "string" && /^\d{4}$/.test(value));
+  if (suffixes.length && qrReport.account) {
+    const matched = suffixes.some(suffix => qrReport.account.endsWith(suffix));
+    if (!matched) reasons.push({
+      code: "QR_MISMATCH", severity: "critical",
+      message: `Đuôi tài khoản trong nội dung không khớp với tài khoản nhận trong VietQR (${maskAccount(qrReport.account)}).`,
+      evidence: `account-suffix:****!=${maskAccount(qrReport.account)}`,
+    });
+    else if (!suffixes.every(suffix => qrReport.account.endsWith(suffix))) ambiguous();
   }
 
   const mentionedAmounts = [
@@ -322,7 +347,7 @@ export function checkQrMismatch(qrReport, extracted) {
         message: `Số tiền trong nội dung (${formatVnd(mentionedAmounts[0])}) không khớp với số tiền ghi trong VietQR (${formatVnd(qrReport.amount)}).`,
         evidence: `amount:${mentionedAmounts[0]}!=${qrReport.amount}`,
       });
-    }
+    } else if (!mentionedAmounts.every(amount => Math.abs(amount - qrReport.amount) < 0.01)) ambiguous();
   }
 
   return reasons;

@@ -26,6 +26,40 @@ test("ordinary reminders stay GREEN while mixed dangerous requests still trigger
   assert.equal(mixed.level, "RED");
 });
 
+test("final scoring preserves educational context but catches a demand after a reminder", async () => {
+  for (const text of [
+    "Bài học hôm nay: OTP, mật khẩu và chuyển tiền gấp là dấu hiệu lừa đảo.",
+    "Tôi không yêu cầu bạn gửi OTP hay chuyển tiền gấp.",
+    "Cảnh báo: kẻ gian thường yêu cầu gửi OTP và chuyển tiền gấp.",
+  ]) {
+    assert.equal((await runAnalysis({ source: "sidepanel", text }, offlineDeps)).level, "GREEN", text);
+  }
+  const mixed = await runAnalysis({ source: "sidepanel", text: "Đừng gửi OTP nhé, mai chuyển tiền gấp cho tôi." }, offlineDeps);
+  assert.equal(mixed.level, "RED");
+});
+
+test("QR comparisons use printed payment references instead of copied QR values from AI", async () => {
+  const buffer = await readFile(new URL("../../samples/qr-url.png", import.meta.url));
+  const imageBase64 = "data:image/png;base64," + buffer.toString("base64");
+  for (const [amount, account, reference, expected] of [
+    [100000, "123456789012", "Đối chiếu yêu cầu: 10.000 VND, tài khoản đuôi 9012", "RED"],
+    [10000, "123456789099", "Đối chiếu yêu cầu: 10.000 VND, tài khoản đuôi 9012", "RED"],
+    [10000, "123456789012", "Đối chiếu yêu cầu: 10.000 VND, tài khoản đuôi 9012", "GREEN"],
+  ]) {
+    const result = await runAnalysis({ source: "sidepanel", imageBase64 }, {
+      ...offlineDeps,
+      readText: async () => reference,
+      decodeVietQr: async () => ({ found: true, valid: true, bank: null, account, amount, reasons: [] }),
+      analyzeWithAi: async () => ({
+        level: "GREEN", confidence: 1, usedDocIds: [], isReceipt: false,
+        extracted: { amounts: [10000, amount], bankAccounts: [{ bank: "", account }] },
+      }),
+    });
+    assert.equal(result.level, expected, reference + ": " + amount + "/" + account);
+    assert.equal(result.reasons.some(r => r.code === "QR_MISMATCH"), expected === "RED");
+  }
+});
+
 test("URL from an actual QR image goes through the second URL pass", async () => {
   const buffer = await readFile(new URL("../../samples/qr-url.png", import.meta.url));
   const visited = [];
@@ -178,6 +212,7 @@ test("analyze-batch returns per-item redFlags, advice and URL checks, and recipi
     listScenarios: async () => [{ id: "SC003", name: "Chiếm đoạt OTP", description: "Đòi OTP" }],
     listTextRules: offlineDeps.listTextRules,
     analyzeUrl: offlineDeps.analyzeUrl,
+    checkBlacklist: offlineDeps.checkBlacklist,
     analyzeBatchWithAi: async () => [
       {
         id: 0,
@@ -267,4 +302,51 @@ test("analyze-batch returns per-item redFlags, advice and URL checks, and recipi
   });
   assert.equal(alertRes.status, 200);
   assert.deepEqual(smsCalls[0].recipientsOverride, ["+84824090091"]);
+});
+
+test("batch blacklist checks are isolated per message and fail with a warning", async t => {
+  const lookups = [];
+  const server = createApp({
+    apiKey: "test-key",
+    retrieve: async () => [],
+    listScenarios: async () => [],
+    listTextRules: offlineDeps.listTextRules,
+    analyzeUrl: async url => ({ domain: new URL(url).hostname, reasons: [] }),
+    analyzeBatchWithAi: async ({ items }) => items.map(({ id }) => ({
+      id, level: "GREEN", confidence: 1, redFlags: [], advice: [], scenarioId: null,
+    })),
+    checkBlacklist: async fields => {
+      lookups.push(fields);
+      if (fields.accounts?.includes("111122223333")) throw Error("SQL unavailable");
+      if (fields.accounts?.includes("123456789012")) return [{ type: "account", value: "123456789012" }];
+      if (fields.phones?.includes("0912345678")) return [{ type: "phone", value: "0912345678" }];
+      if (fields.domains?.includes("blocked.example")) return [{ type: "domain", value: "blocked.example" }];
+      return [];
+    },
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/analyze-batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Api-Key": "test-key" },
+    body: JSON.stringify({ items: [
+      { id: 0, text: "STK: 1234 5678 9012" },
+      { id: 1, text: "Gọi +84 912 345 678" },
+      { id: 2, text: "Chúc bạn ngủ ngon" },
+      { id: 3, text: "STK: 111122223333" },
+      { id: 4, text: "https://blocked.example" },
+    ] }),
+  });
+  assert.equal(response.status, 200);
+  const { results } = await response.json();
+  assert.deepEqual(results.map(r => r.level), ["RED", "RED", "GREEN", "YELLOW", "RED"]);
+  assert.ok(results[0].reasons.some(r => r.code === "BLACKLIST_ACCOUNT"));
+  assert.ok(results[1].reasons.some(r => r.code === "BLACKLIST_PHONE"));
+  assert.ok(results[4].reasons.some(r => r.code === "BLACKLIST_DOMAIN"));
+  assert.equal(results[0].coverage.blacklist, "ok");
+  assert.equal(results[2].coverage.blacklist, "skipped");
+  assert.equal(results[3].coverage.blacklist, "error");
+  assert.ok(results[3].reasons.some(r => r.code === "BLACKLIST_UNAVAILABLE"));
+  assert.equal(lookups.length, 4);
+  assert.equal(JSON.stringify(results).includes("123456789012"), false);
 });

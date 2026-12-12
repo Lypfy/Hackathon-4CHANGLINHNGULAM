@@ -3,16 +3,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import express, { Router } from "express";
 import { createExtensionAuth } from "../middleware/auth.js";
-import { runAnalysis } from "../services/orchestrator.js";
+import { deadline, runAnalysis } from "../services/orchestrator.js";
 import { analyzeBatchWithAi } from "../services/aiService.js";
 import { retrieve } from "../services/ragService.js";
 import { analyzeUrl } from "../services/urlAnalyzer.js";
 import { assess, score } from "../services/scorer.js";
-import { checkDbHealth, listScenarios, listTextRules, logCheck, logSms } from "../services/db.js";
+import { checkBlacklist, checkDbHealth, listScenarios, listTextRules, logCheck, logSms } from "../services/db.js";
 import { getAlertSmsStatus, sendAlertSms } from "../services/smsService.js";
 import { ImageScanError, readAnalysisImage } from "../utils/imageInput.js";
 import { getRequestMeta, saveRequestMeta } from "../utils/requestCache.js";
-import { extractUrls } from "../utils/textExtract.js";
+import { extractPhonesAndAccounts, extractUrls } from "../utils/textExtract.js";
 
 const parseJson = express.json({ limit: "10mb" });
 const sources = new Set(["sidepanel", "contextmenu", "autowatch"]);
@@ -79,6 +79,7 @@ const services = {
   analyzeUrl,
   listScenarios,
   listTextRules,
+  checkBlacklist,
   sendAlertSms,
   getAlertSmsStatus,
   checkDbHealth,
@@ -213,7 +214,26 @@ export function createDeepAnalysisRouter(options = {}) {
     const itemUrlLists = items.map(i => extractUrls(i.text));
     const uniqueUrls = [...new Set(itemUrlLists.flat())].slice(0, 3);
 
-    const [docs, scenarios, urlEntries, localAssessments] = await Promise.all([
+    const blacklistRequests = items.map(/** @returns {Promise<{ hits: import('../types/analysis.js').BlacklistHit[], status: import('../types/analysis.js').CoverageStatus }>} */ async (item, index) => {
+      const fields = extractPhonesAndAccounts(item.text);
+      const domains = [...new Set(itemUrlLists[index].map(url => new URL(url).hostname.replace(/\.$/, "")))];
+      if (!domains.length && !fields.phones.length && !fields.accounts.length) {
+        return { hits: [], status: "skipped" };
+      }
+      try {
+        const rows = await deadline(() => deps.checkBlacklist({ domains, ...fields }), 2500);
+        return {
+          hits: rows.flatMap(({ type, value }) => (
+            type === "domain" || type === "phone" || type === "account" ? [{ type, value }] : []
+          )),
+          status: "ok",
+        };
+      } catch {
+        return { hits: [], status: "error" };
+      }
+    });
+
+    const [docs, scenarios, urlEntries, localAssessments, itemBlacklistResults] = await Promise.all([
       Promise.resolve().then(() => deps.retrieve(combined, 3)).catch(() => []),
       Promise.resolve().then(() => deps.listScenarios()).catch(() => []),
       Promise.all(
@@ -225,6 +245,7 @@ export function createDeepAnalysisRouter(options = {}) {
         ),
       ),
       Promise.all(items.map(i => assess(i.text, deps.listTextRules))),
+      Promise.all(blacklistRequests),
     ]);
 
     const urlMap = new Map(urlEntries);
@@ -260,16 +281,19 @@ export function createDeepAnalysisRouter(options = {}) {
         })),
       ];
 
+      /** @type {import('../types/analysis.js').Coverage} */
+      const coverage = {
+        ai: aiReport ? "ok" : "error",
+        url: checkedItemUrls.length ? (urlFailed ? "error" : "ok") : "skipped",
+        qr: "skipped",
+        ocr: "skipped",
+        rag: docs.length ? "ok" : "skipped",
+        blacklist: itemBlacklistResults[idx].status,
+      };
       const scored = score({
         source: "autowatch",
-        coverage: {
-          ai: aiReport ? "ok" : "error",
-          url: checkedItemUrls.length ? (urlFailed ? "error" : "ok") : "skipped",
-          qr: "skipped",
-          ocr: "skipped",
-          rag: docs.length ? "ok" : "skipped",
-          blacklist: "skipped",
-        },
+        coverage,
+        blacklistHits: itemBlacklistResults[idx].hits,
         aiReport,
         scenarios,
         urlReports: [...itemUrlReports, { reasons: extraReasons }],
@@ -293,6 +317,7 @@ export function createDeepAnalysisRouter(options = {}) {
         requestId,
         mode: "live",
         source: "autowatch",
+        coverage,
         citations: [],
         qr: null,
       };

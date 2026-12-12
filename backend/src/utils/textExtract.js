@@ -2,7 +2,7 @@
 import { parse } from "tldts";
 
 const linkPattern = /https?:\/\/[^\s<>"'`]+|(?<![\p{L}\p{N}@./:_-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}][\p{L}\p{N}-]*(?::\d{1,5})?(?:[/?#][^\s<>"'`]*)?/giu;
-const accountPattern = /\b(?:stk|so\s+tai\s+khoan|tai\s+khoan|chuyen\s+khoan|ck|tk)\s*(?:(?:den|toi|vao|qua|la|so)\s+)*[:：#-]?\s*(\d{6,19})(?!\d)/g;
+const accountPattern = /\b(?:stk|so\s+tai\s+khoan|tai\s+khoan|chuyen\s+khoan|ck|tk)\s*(?:(?:den|toi|vao|qua|la|so)\s+)*[:：#-]?\s*(\d{2,6}(?:[ -]\d{2,6}){1,8}(?!\d)|\d{6,19}(?!\d))/g;
 const phonePattern = /(?<![\w+])(?:\+84|0084|84|0)[ .-]?[35789](?:[ .-]?\d){8}(?!\w)/g;
 
 /** @param {string} text */
@@ -36,7 +36,9 @@ export function extractPhonesAndAccounts(text) {
   const accounts = new Set();
   const accountRanges = [];
   for (const match of normalized.matchAll(accountPattern)) {
-    accounts.add(match[1]);
+    const account = match[1].replace(/[ -]/g, "");
+    if (account.length < 6 || account.length > 19) continue;
+    accounts.add(account);
     accountRanges.push([match.index, match.index + match[0].length]);
   }
   const phones = new Set();
@@ -46,4 +48,21 @@ export function extractPhonesAndAccounts(text) {
     phones.add(number);
   }
   return { phones: [...phones], accounts: [...accounts] };
+}
+
+/** Read payment references from visible text, independently of the QR payload.
+ * @param {string} text
+ */
+export function extractPaymentReferences(text) {
+  const normalized = removeDiacritics(text).toLowerCase();
+  const amounts = new Set();
+  for (const match of normalized.matchAll(/\b(\d+(?:[.,]\d+)*)\s*(vnd|dong|d|nghin|ngan|trieu|tr|k)(?![a-z])/g)) {
+    const raw = match[1];
+    const value = Number(/^\d{1,3}(?:[.,]\d{3})+$/.test(raw) ? raw.replace(/[.,]/g, "") : raw.replace(",", "."));
+    const scale = ["trieu", "tr"].includes(match[2]) ? 1000000 : ["nghin", "ngan", "k"].includes(match[2]) ? 1000 : 1;
+    if (Number.isFinite(value) && value > 0) amounts.add(value * scale);
+  }
+  const accountLast4 = [...normalized.matchAll(/\b(?:tai khoan|stk|tk)\s+(?:co\s+)?(?:duoi|ket thuc bang)\s*[:：]?\s*(\d{4})(?!\d)/g)]
+    .map(match => match[1]);
+  return { accounts: extractPhonesAndAccounts(text).accounts, accountLast4: [...new Set(accountLast4)], amounts: [...amounts] };
 }

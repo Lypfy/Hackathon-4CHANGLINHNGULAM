@@ -104,7 +104,7 @@ export async function checkBlacklist({ domains = [], phones = [], accounts = [] 
   for (const [type, values, normalize] of [
     ['domain', domains, normalizeDomain],
     ['phone', phones, value => value.replace(/[\s().-]/g, '')],
-    ['account', accounts, value => value.replace(/\s/g, '')],
+    ['account', accounts, value => value.replace(/[\s-]/g, '')],
   ]) {
     if (!Array.isArray(values)) throw new TypeError(`Invalid blacklist input: ${type}`);
     const unique = new Set(values.filter(value => typeof value === 'string').map(value => normalize(value.trim())));

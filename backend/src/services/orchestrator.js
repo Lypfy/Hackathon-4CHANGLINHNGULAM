@@ -1,7 +1,7 @@
 // @ts-check
 import { randomUUID } from "node:crypto";
 import { readAnalysisImage, readImage } from "../utils/imageInput.js";
-import { extractPhonesAndAccounts, extractUrls } from "../utils/textExtract.js";
+import { extractPaymentReferences, extractPhonesAndAccounts, extractUrls } from "../utils/textExtract.js";
 import { readText } from "./ocrService.js";
 import { checkQrMismatch, decodeVietQr, describeQr, scanQr } from "./qrDecoder.js";
 import { assess, score } from "./scorer.js";
@@ -93,7 +93,7 @@ const analysisServices = { analyzeUrl, readText, decodeVietQr, retrieve, analyze
  * @param {number} limit
  * @returns {Promise<T>}
  */
-async function deadline(work, limit) {
+export async function deadline(work, limit) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   try {
@@ -183,6 +183,7 @@ export async function runAnalysis(input, deps = {}) {
 
   await checkUrls([qrReport?.qrUrl ?? undefined, ...extractUrls(ocrText), ...(aiReport?.extracted?.urls ?? [])]);
   const fields = extractPhonesAndAccounts([text, ocrText, ...(aiReport?.extracted?.phones ?? [])].join("\n"));
+  const paymentReferences = extractPaymentReferences([text, ocrText].join("\n"));
   const accounts = [...fields.accounts, ...(aiReport?.extracted?.bankAccounts ?? []).map(item => item.account)];
   const domains = [...new Set([
     ...urlReports.flatMap(report => report.domain ? [report.domain] : []),
@@ -216,11 +217,12 @@ export async function runAnalysis(input, deps = {}) {
   const qrReasons = qrReport?.found ? [
     ...(/** @type {Reason[]} */ (qrReport.reasons)).map(({code, severity, message}) => ({code, severity, message})),
     ...(/** @type {Reason[]} */ (checkQrMismatch(qrReport, {
-      accounts,
+      accounts: paymentReferences.accounts.length ? paymentReferences.accounts : accounts,
+      accountLast4: paymentReferences.accountLast4,
       banks: (aiReport?.extracted?.bankAccounts ?? []).map(item => item.bank),
-      amounts: aiReport?.extracted?.amounts ?? [],
-    }))).map(({code, severity}) => ({
-      code, severity, message: "Thông tin trong nội dung kiểm tra không khớp với mã VietQR.",
+      amounts: paymentReferences.amounts.length ? paymentReferences.amounts : aiReport?.extracted?.amounts ?? [],
+    }))).map(({code, severity, message}) => ({
+      code, severity, message: code === "QR_MISMATCH" ? "Thông tin trong nội dung kiểm tra không khớp với mã VietQR." : message,
     })),
   ] : [];
   const scored = score({

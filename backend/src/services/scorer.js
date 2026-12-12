@@ -11,10 +11,19 @@ function normalizeText(value) {
 
 /** @param {string} text */
 function activeClauses(text) {
-  // Split new instructions, while keeping lists such as "OTP, mật khẩu" together.
-  const clauses = text.toLowerCase().normalize("NFC").split(
-    /[.!?;\n]+|,\s*(?=(?:gửi|gui|chuyển|chuyen|hãy|hay|đừng|dung|không|khong)\s)|\s+(?:nhưng|nhung|tuy nhiên|tuy nhien|hãy|hay)\s+|\s+(?:và|va|rồi|roi|sau đó|sau do)\s+(?=(?:gửi|gui|chuyển|chuyen|cung cấp|cung cap|đừng|dung|không|khong)\s)/u,
+  // Find independent demands before applying the scope of a warning or denial.
+  // Credential lists ("OTP, mật khẩu") remain together.
+  const sentences = text.toLowerCase().normalize("NFC").split(
+    /[.!?;\n]+|\s+(?:nhưng|nhung|tuy nhiên|tuy nhien|hãy)\s+|,\s*(?=(?:(?:mai|ngày mai|ngay mai|bây giờ|bay gio|sau đó|sau do|giờ|gio|chỉ|chi|còn|con|nhớ|nho|bạn|ban|anh|chị|em|mình|minh)\s+){0,3}(?:gửi|gui|chuyển|chuyen|cung cấp|cung cap|chia sẻ|chia se|đọc|doc|hãy|hay|đừng|dung|không|khong)\s)/u,
   );
+  const clauses = sentences.flatMap(sentence => {
+    const normalized = normalizeText(sentence).trim();
+    const educational = /^(?:bai hoc|kien thuc|huong dan|canh bao|luu y|vi du)\b.*\bla (?:dau hieu|thu doan|hanh vi) (?:lua dao|dang ngo)\s*$/.test(normalized);
+    const reported = /^(?:canh bao\s*:\s*)?(?:ke gian|doi tuong(?: lua dao)?|bon lua dao)\s+(?:thuong\s+)?(?:yeu cau|doi|ep|bat|du do)\b/.test(normalized);
+    const denied = /^(?:(?:toi|chung toi|minh|em|anh|chi)\s+)?khong\s+(?:he\s+)?(?:yeu cau|de nghi|bat|nho)\b/.test(normalized);
+    if (educational || reported || denied) return [];
+    return sentence.split(/\s+hay\s+|\s+(?:và|va|rồi|roi|sau đó|sau do)\s+(?=(?:gửi|gui|chuyển|chuyen|cung cấp|cung cap|đừng|dung|không|khong)\s)/u);
+  });
   return clauses.filter(original => {
     const clause = normalizeText(original).trim();
     const definition = /^(?:ma\s+)?(?:otp|mat khau)\s+(?:la gi|nghia la gi)(?:\s+(?:vay|the|nhi))?$/.test(clause);

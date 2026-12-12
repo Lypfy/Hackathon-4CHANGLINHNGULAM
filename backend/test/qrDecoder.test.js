@@ -165,6 +165,22 @@ test("decodeVietQr extracts qrUrl from real URL QR images without crashing", asy
   assert.equal(mockUrl.valid, false);
 });
 
+test("conflicting QR references require review even when one amount matches", () => {
+  const qr = { found: true, valid: true, account: "123456789012", amount: 100000 };
+  const reasons = checkQrMismatch(qr, { amounts: [10000, 100000] });
+  assert.ok(reasons.some(reason => reason.code === "QR_REFERENCE_AMBIGUOUS" && reason.severity === "warning"));
+  assert.equal(reasons.some(reason => reason.severity === "critical"), false);
+  assert.deepEqual(checkQrMismatch(qr, { amounts: [100000, 100000] }), []);
+});
+
+test("QR account suffixes are compared as suffixes and never treated as full accounts", () => {
+  const qr = { found: true, valid: true, account: "123456789012", amount: 10000 };
+  assert.deepEqual(checkQrMismatch(qr, { accountLast4: ["9012"] }), []);
+  const mismatch = checkQrMismatch(qr, { accountLast4: ["9099"] });
+  assert.ok(mismatch.some(reason => reason.code === "QR_MISMATCH" && reason.severity === "critical"));
+  assert.equal(checkQrMismatch(qr, { accounts: ["9012"] }).some(reason => reason.severity === "critical"), false);
+});
+
 test("decodeVietQr handles plain-text QR, images with no QR, and corrupt buffers safely", async () => {
   const blank = await new Jimp({ width: 64, height: 64, color: 0xffffffff }).getBuffer("image/png");
 

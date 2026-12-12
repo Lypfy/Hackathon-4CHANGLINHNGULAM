@@ -65,6 +65,31 @@ const complete = {
   aiReport: { level: "GREEN", confidence: 0.95 },
 };
 
+test("educational warnings and denied requests are not instructions to disclose or transfer", async () => {
+  for (const text of [
+    "Bài học hôm nay: OTP, mật khẩu và chuyển tiền gấp là dấu hiệu lừa đảo.",
+    "Tôi không yêu cầu bạn gửi OTP hay chuyển tiền gấp.",
+    "Cảnh báo: kẻ gian thường yêu cầu gửi OTP và chuyển tiền gấp.",
+    "Ngân hàng nhắc: đừng tiết lộ OTP hoặc mật khẩu cho người lạ.",
+  ]) {
+    assert.equal((await assess(text, async () => rules)).risk, "green", text);
+  }
+});
+
+test("protective or educational text does not hide a following independent demand", async () => {
+  for (const text of [
+    "Đừng gửi OTP nhé, mai chuyển tiền gấp cho tôi.",
+    "Không chuyển tiền cho người lạ, cung cấp OTP cho tôi ngay lập tức.",
+    "Tôi không yêu cầu bạn gửi OTP nhưng chuyển tiền gấp cho tôi.",
+    "Cảnh báo: kẻ gian thường đòi OTP. Gửi OTP ngay lập tức cho tôi.",
+    "Bài học: OTP là thông tin bảo mật, hãy gửi OTP ngay lập tức cho tôi.",
+    "Đừng gửi OTP nhé, bạn chuyển tiền gấp cho tôi.",
+    "Tôi không yêu cầu bạn chuyển tiền, chỉ gửi OTP ngay lập tức cho tôi.",
+  ]) {
+    assert.equal((await assess(text, async () => rules)).risk, "red", text);
+  }
+});
+
 test("luật critical ưu tiên cao hơn kết luận GREEN của AI", () => {
   const result = score({
     ...complete,
