@@ -1,38 +1,40 @@
-# Kiến trúc Anti-Scam
+# Kiến trúc đã chốt cho bản thi
 
 ```text
-Chrome Extension MV3
-  → Quét nhanh / Theo dõi trang khi người dùng bật
+Chrome Extension MV3 / WXT
+  → Quét nhanh, hoặc theo dõi Zalo Web khi đã bật
   → Lọc cục bộ, bỏ trùng, giảm dữ liệu gửi đi
-  → FastAPI: luật, URL, OCR/QR, tra cứu kịch bản, Gemini
-  ← Mức rủi ro + dấu hiệu + việc nên làm
+  → FastAPI: luật + kiểm tra URL, Tesseract/OpenCV khi có ảnh
+  → SQL Server Vector RAG + Gemini cho nội dung cần phân tích sâu
+  ← Mức rủi ro, dấu hiệu và việc nên làm
   → Người dùng xác nhận “Hỏi người thân”
-  → FastAPI → Android SMS Gateway → SIM → người thân
+  → FastAPI → TextBee → điện thoại Android + SIM → người thân
 ```
 
-## Công nghệ và phạm vi
+## Vị trí code và dữ liệu
 
-| Thành phần | Lựa chọn cho bản thi |
+| Đường dẫn | Trách nhiệm |
 | --- | --- |
-| Chrome Extension | WXT tạo Manifest V3 và build extension. Popup dùng React + TypeScript + Tailwind CSS. Quét nhanh dùng `activeTab` và thực thi đoạn đọc phần văn bản được chọn khi người dùng bấm nút. Tự theo dõi sẽ xin quyền theo từng website, dùng content script TypeScript và `MutationObserver`. |
-| API | FastAPI và Pydantic. Giữ xác thực, giảm dữ liệu và giới hạn yêu cầu ở server trước khi mở API công khai. |
-| AI | Gemini 3.1 Flash-Lite qua FastAPI. Dùng kết quả có cấu trúc gồm mức rủi ro, lý do và hành động. Chỉ gọi cho ca cần phân tích sâu và giữ API key ở backend. |
-| Kho tri thức | Bắt đầu bằng kịch bản có nguồn, ngày và nhãn. Chỉ thêm ChromaDB khi nhóm cần truy xuất theo ngữ nghĩa và đã có tập dữ liệu đủ để đánh giá. |
-| Ảnh và QR | Chọn OCR tiếng Việt qua Tesseract và bộ đọc QR OpenCV. Trích dữ liệu khi người dùng chọn ảnh, phân biệt nhận diện mã với xác minh giao dịch. |
-| SMS | Android với SMS Gateway và SIM. FastAPI gọi qua mạng nội bộ tin cậy khi demo. Nếu deploy backend ngoài mạng local, cần đường kết nối phù hợp, ví dụ chế độ Cloud/Private của gateway. |
-| Hạ tầng | Demo địa phương với Chrome, FastAPI và Android gateway. Next.js, Azure SQL và Entra để dành cho trang quản lý hoặc dữ liệu bền vững khi phát sinh nhu cầu. |
+| `extension/entrypoints/popup/` | Popup React đang dùng cho Quét nhanh. Thêm Side Panel bằng entrypoint WXT riêng khi triển khai. |
+| `extension/features/scanning/` | Đọc phần văn bản được chọn và gọi API, dùng chung khi mở rộng giao diện. Tách tính năng theo dõi sang `features/autowatch/` khi triển khai. |
+| `backend/app/api/` | Hợp đồng HTTP của FastAPI. Giữ `POST /api/v1/scans` cho luồng hiện tại. |
+| `backend/app/services/detection/` | Bộ luật hiện tại. Thêm kiểm tra URL, OCR và QR vào các module cùng nhóm này khi triển khai. |
+| `backend/db/` và `backend/data/` | Schema SQL Server 2025 và dữ liệu nguồn có nhãn. Khi nối RAG, thêm bộ truy xuất vào `backend/app/services/knowledge/`. |
+| `backend/.env.example` | Mẫu cấu hình Gemini, SQL Server và TextBee. Khi tích hợp SMS, đặt client và logic gửi trong `backend/app/services/alerts/`. |
 
-Tài liệu kỹ thuật: [Chrome content scripts](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts), [Gemini structured outputs](https://aistudio.google.com/docs/structured-output), [SMS Gateway API](https://docs.sms-gate.app/integration/api/).
+## Phạm vi và hành vi của bản thi
 
-## Quyết định cho luồng MVP
-
-- **Tự theo dõi:** Người dùng bật và tắt theo từng website. Kiểm tra lần đầu và phần mới hiển thị, bỏ ô nhập liệu và nội dung trùng. Chỉ gửi phần văn bản đáng ngờ đã chắt lọc, ảnh được quét khi người dùng chọn. Quét nhanh vẫn khả dụng khi không bật theo dõi.
-- **Cảnh báo:** Đỏ là có dấu hiệu rủi ro cao, Vàng là cần kiểm tra thêm, Xanh chỉ nghĩa là chưa thấy dấu hiệu trong nội dung đã quét. Chạy bộ mẫu gồm cả tin lừa đảo lẫn tin hợp lệ.
-- **Hỏi người thân:** Xem trước và xác nhận gửi tới số đã đăng ký. SMS chỉ mang tóm tắt đã được người dùng duyệt. Cần nhận biết trạng thái vào hàng đợi, đã gửi và thất bại. Giữ nút sao chép cảnh báo để người dùng tự gửi khi gateway lỗi.
+- **Giao diện và theo dõi:** Giữ WXT + TypeScript + React + Tailwind. Ưu tiên Zalo Web cho tự theo dõi, mặc định tắt và xin quyền theo website khi người dùng bật. Dùng content script và `MutationObserver` để nhận nội dung mới, lọc trùng và bỏ ô nhập liệu. Giữ Quét nhanh trên các trang khác.
+- **Nhận diện:** Giữ Python + FastAPI + Pydantic. Tách URL, kiểm tra tên miền và dấu hiệu giả mạo mà không tải trang đích người dùng gửi. Gọi Gemini 3.1 Flash-Lite cho ca cần phân tích sâu. Mức Xanh nghĩa là chưa thấy dấu hiệu đáng ngờ trong nội dung được kiểm tra.
+- **Ảnh/QR:** Người dùng chủ động chọn ảnh. OpenCV nhận diện mã, giải mã và phân biệt URL với VietQR. Sau đó mới đối chiếu ngân hàng, tài khoản hoặc số tiền nếu có đủ dữ liệu. Tesseract với dữ liệu `vie` và `eng` đọc chữ khi cần. Ảnh biên lai không xác minh tiền đã về.
+- **Kho tri thức:** Dùng `gemini-embedding-001` với 768 chiều cho cùng một không gian vector ở lúc nhập dữ liệu và lúc truy vấn. Truy xuất bằng `VECTOR_DISTANCE('cosine', ...)` trên SQL Server 2025, đưa đoạn trích và nguồn cho Gemini. Khi truy xuất lỗi, vẫn trả kết quả từ các tầng còn dùng được và báo thiếu dữ liệu.
+- **SMS:** Sau khi người dùng xem trước và xác nhận, FastAPI gửi bản tóm tắt qua `POST /gateway/send-sms` của TextBee tới số đã định cấu hình. Lưu `smsBatchId` để kiểm tra trạng thái. Chỉ hiện **Đã gửi** khi trạng thái là `sent` hoặc `delivered`. Dùng chống gửi trùng và giới hạn tần suất. Khi không gửi được, hiển thị **Sao chép cảnh báo**.
 
 ## Thứ tự triển khai
 
-1. Mở rộng luật và xây mẫu đánh giá có nhãn.
-2. Bật chế độ tự theo dõi trên từng website, thử với một trang chat và một trang bài đăng.
-3. Thêm Gemini và bộ đọc ảnh/QR. Đo thời gian phản hồi và số cảnh báo nhầm.
-4. Thêm luồng xác nhận SMS, kiểm tra bằng hai điện thoại trước buổi demo.
+1. Giữ bản Quét nhanh ổn định, chốt mẫu API và thử TextBee trên hai điện thoại.
+2. Hoàn thiện theo dõi Zalo Web và kiểm tra trên cả tin bình thường lẫn tin đáng ngờ.
+3. Nạp kho tri thức SQL Server, tích hợp Gemini và nối luồng **Hỏi người thân** có xác nhận.
+4. Thêm QR rồi OCR. Tổng duyệt **tin mới → cảnh báo → xác nhận → SMS thật**.
+
+Tài liệu kỹ thuật: [Chrome content scripts](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts), [Gemini embeddings](https://aistudio.google.com/docs/embeddings), [SQL Server VECTOR_DISTANCE](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-distance-transact-sql), [TextBee gửi SMS](https://textbee.dev/docs/sending-sms/sending-sms), [TextBee trạng thái gửi](https://textbee.dev/docs/sending-sms/delivery-status).

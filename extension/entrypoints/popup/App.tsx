@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { quickScan, type Risk, type ScanResult } from "../../utils/scan";
+import { quickScan, type Risk, type ScanResult } from "../../features/scanning/quick-scan";
 
 const presentation: Record<Risk, { label: string; color: string }> = {
   red: { label: "Đỏ · Có dấu hiệu rủi ro cao", color: "border-red-200 bg-red-50 text-red-900" },

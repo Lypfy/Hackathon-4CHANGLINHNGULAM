@@ -1,4 +1,4 @@
-from ..schemas import ScanResult
+from ...schemas import ScanResult
 
 RULES = (
     (("otp", "mật khẩu"), "Có nhắc tới mã OTP hoặc mật khẩu."),
