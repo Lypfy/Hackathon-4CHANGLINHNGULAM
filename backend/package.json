@@ -7,10 +7,11 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "node --experimental-strip-types --watch --env-file-if-exists=.env src/server.ts",
-    "start": "node --experimental-strip-types --env-file-if-exists=.env src/server.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/scans.test.ts"
+    "test": "node --test \"test/*.test.js\"",
+    "test:sms": "node --test test/smsService.test.js"
   },
   "dependencies": {
     "@tesseract.js-data/vie": "^1.0.0",
