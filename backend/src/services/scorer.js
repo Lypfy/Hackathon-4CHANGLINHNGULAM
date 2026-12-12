@@ -11,12 +11,21 @@ function normalizeText(value) {
 
 /** @param {string} text */
 function activeClauses(text) {
-  const clauses = text.toLowerCase().normalize("NFC").split(/[.!?;,\n]+|\b(?:nhưng|tuy nhiên|còn nếu|hãy|nhung|tuy nhien|con neu|hay)\b/u);
+  // Split new instructions, while keeping lists such as "OTP, mật khẩu" together.
+  const clauses = text.toLowerCase().normalize("NFC").split(
+    /[.!?;\n]+|,\s*(?=(?:gửi|gui|chuyển|chuyen|hãy|hay|đừng|dung|không|khong)\s)|\s+(?:nhưng|nhung|tuy nhiên|tuy nhien|hãy|hay)\s+|\s+(?:và|va|rồi|roi|sau đó|sau do)\s+(?=(?:gửi|gui|chuyển|chuyen|cung cấp|cung cap|đừng|dung|không|khong)\s)/u,
+  );
   return clauses.filter(original => {
-    const clause = normalizeText(original);
-    const protective = /\b(?:dung|cho|khong(?:\s+(?:nen|duoc|bao gio))?)\s+(?:gui|cung cap|chia se|tiet lo|dua|doc|chuyen(?: khoan| tien)?|dat coc)\b/.test(clause);
-    const conditional = /\b(?:thi|keo|se bi)\b/.test(clause);
-    return !protective || conditional;
+    const clause = normalizeText(original).trim();
+    const definition = /^(?:ma\s+)?(?:otp|mat khau)\s+(?:la gi|nghia la gi)(?:\s+(?:vay|the|nhi))?$/.test(clause);
+    const changedPassword = /^(?:(?:toi|minh|em|con|anh|chi|me|bo)\s+)?(?:da\s+)?doi mat khau\s+(?:xong roi|xong|roi)(?:\s+nhe)?$/.test(clause);
+    if (definition || changedPassword) return false;
+
+    const protective = /\b(?:dung|cho|khong(?:\s+(?:nen|duoc|can|bao gio))?)\s+(?:gui|cung cap|chia se|tiet lo|dua|doc|chuyen(?: khoan| tien)?|dat coc)\b/.exec(clause);
+    if (!protective) return true;
+    // A condition before the reminder differs from "không gửi OTP thì bị khóa".
+    const following = clause.slice(protective.index + protective[0].length).split(/\b(?:vi|keo|boi vi)\b/)[0];
+    return /\b(?:thi|se bi)\b/.test(following);
   });
 }
 
@@ -41,10 +50,11 @@ export async function assess(text, loadRules = listTextRules) {
     .filter(({ phrases }) => phrases.some(phrase => {
       return clauses.some(clause => {
         // Keep Vietnamese accents to distinguish "gặp" from "gấp".
-        const unaccented = !/[^\x00-\x7F]/.test(clause);
-        const keywordText = unaccented ? normalizeText(phrase) : phrase.toLowerCase().normalize("NFC");
-        const escaped = keywordText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const keyword = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "u");
+        const words = phrase.toLowerCase().normalize("NFC").split(/\s+/).map(word => {
+          const variants = [...new Set([word, normalizeText(word)])];
+          return `(?:${variants.map(value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`;
+        });
+        const keyword = new RegExp(`(?:^|[^\\p{L}\\p{N}])${words.join("\\s+")}(?=$|[^\\p{L}\\p{N}])`, "u");
         return keyword.test(clause);
       });
     }))

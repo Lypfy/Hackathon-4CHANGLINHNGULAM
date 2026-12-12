@@ -241,9 +241,12 @@ export async function runAnalysis(input, deps = {}) {
     qr: qrReport?.found ? {
       found: true,
       valid: Boolean(qrReport.valid),
-      bank: qrReport.bank ?? qrReport.bin ?? null,
+      bank: qrReport.bank ?? null,
+      bin: qrReport.bin ?? null,
       account: qrReport.account ? `****${qrReport.account.length > 4 ? qrReport.account.slice(-4) : ""}` : null,
       amount: qrReport.amount ?? null,
+      message: qrReport.message ?? null,
+      url: qrReport.qrUrl ?? null,
     } : null,
   };
 }

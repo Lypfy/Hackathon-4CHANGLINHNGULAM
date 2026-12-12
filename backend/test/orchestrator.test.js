@@ -153,3 +153,19 @@ test("live HTTP route stores metadata and never sends SMS without explicit confi
   const status = await fetch(`${base}/alert/${result.requestId}`, { headers });
   assert.equal((await status.json()).status, "delivered");
 });
+
+test("QR fields reach the Side Panel API response with account masking", async () => {
+  const imageBase64 = "data:image/png;base64," + (await readFile(new URL("../../samples/qr-url.png", import.meta.url))).toString("base64");
+  const result = await runAnalysis({ source: "sidepanel", imageBase64 }, {
+    ...offlineDeps,
+    readText: async () => "",
+    decodeVietQr: async () => ({
+      found: true, valid: true, bank: "Vietcombank", bin: "970436",
+      account: "123456789012", amount: 0, message: "Thanh toan", qrUrl: null, reasons: [],
+    }),
+  });
+  assert.deepEqual(result.qr, {
+    found: true, valid: true, bank: "Vietcombank", bin: "970436",
+    account: "****9012", amount: 0, message: "Thanh toan", url: null,
+  });
+});

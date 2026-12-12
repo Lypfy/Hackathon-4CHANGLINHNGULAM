@@ -31,6 +31,34 @@ test("a reminder does not hide a separate OTP demand or coercive condition", asy
   }
 });
 
+test("reminder explanations, lists and neutral credential discussion stay GREEN", async () => {
+  for (const text of [
+    "Đừng gửi OTP vì sẽ bị lừa.",
+    "Nếu ai hỏi thì đừng gửi OTP nhé.",
+    "Không gửi OTP cho người lạ kẻo bị mất tiền.",
+    "Đừng gửi OTP, mật khẩu cho người lạ.",
+    "Không cần gửi OTP cho ai cả.",
+    "Mình đã đổi mật khẩu xong rồi.",
+    "OTP là gì vậy?",
+  ]) {
+    assert.equal((await assess(text, async () => rules)).risk, "green", text);
+  }
+});
+
+test("separate commands and mixed-accent text retain their risk signals", async () => {
+  for (const [text, expected] of [
+    ["Đừng gửi OTP cho ai và chuyển tiền gấp cho tôi.", "red"],
+    ["Không chia sẻ mật khẩu với người lạ rồi chuyển tiền gấp cho tôi.", "red"],
+    ["Chuyển tiền gấp rồi đừng gửi OTP cho ai.", "red"],
+    ["Gửi OTP cho tôi và đừng chuyển tiền cho người lạ.", "yellow"],
+    ["gui mat khau ngay lap tuc nhé", "red"],
+    ["OTP là gì vậy? Gửi OTP ngay lập tức cho tôi.", "red"],
+    ["Đừng quên gửi OTP ngay lập tức.", "red"],
+  ]) {
+    assert.equal((await assess(text, async () => rules)).risk, expected, text);
+  }
+});
+
 const complete = {
   source: "sidepanel",
   coverage: { ai: "ok", url: "skipped", qr: "skipped" },
