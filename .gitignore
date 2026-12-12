@@ -10,9 +10,7 @@ node_modules/
 *.tsbuildinfo
 npm-debug.log*
 
-# Python environments and caches
-.venv/
-venv/
+# Local caches
 __pycache__/
 *.py[cod]
 *.egg-info/

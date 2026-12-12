@@ -4,11 +4,11 @@
 Chrome Extension MV3 / WXT
   → Quét nhanh, hoặc theo dõi Zalo Web khi đã bật
   → Lọc cục bộ, bỏ trùng, giảm dữ liệu gửi đi
-  → FastAPI: luật + kiểm tra URL, Tesseract/OpenCV khi có ảnh
+  → Express: luật + kiểm tra URL, Tesseract.js/jsQR khi có ảnh
   → SQL Server Vector RAG + Gemini cho nội dung cần phân tích sâu
   ← Mức rủi ro, dấu hiệu và việc nên làm
   → Người dùng xác nhận “Hỏi người thân”
-  → FastAPI → TextBee → điện thoại Android + SIM → người thân
+  → Express → TextBee → điện thoại Android + SIM → người thân
 ```
 
 ## Vị trí code và dữ liệu
@@ -17,18 +17,18 @@ Chrome Extension MV3 / WXT
 | --- | --- |
 | `extension/entrypoints/popup/` | Popup React đang dùng cho Quét nhanh. Thêm Side Panel bằng entrypoint WXT riêng khi triển khai. |
 | `extension/features/scanning/` | Đọc phần văn bản được chọn và gọi API, dùng chung khi mở rộng giao diện. Tách tính năng theo dõi sang `features/autowatch/` khi triển khai. |
-| `backend/app/api/routes/` | Router của FastAPI. Giữ `POST /api/v1/scans` và `GET /health`. |
-| `backend/app/services/detection/` | Bộ luật hiện tại. Thêm kiểm tra URL, OCR và QR vào các module cùng nhóm này khi triển khai. |
-| `backend/db/` và `backend/data/` | Schema SQL Server 2025 và dữ liệu nguồn có nhãn. Khi nối RAG, thêm bộ truy xuất vào `backend/app/services/knowledge/`. |
-| `backend/.env.example` | Mẫu cấu hình Gemini, SQL Server và TextBee. Khi tích hợp SMS, đặt client và logic gửi trong `backend/app/services/alerts/`. |
+| `backend/src/app.js` và `backend/src/routes/` | Ứng dụng Express và router. Giữ `POST /api/v1/scans` và `GET /health`. |
+| `backend/src/services/detection/` | Bộ luật hiện tại. Thêm kiểm tra URL, OCR và QR vào các module cùng nhóm này khi triển khai. |
+| `backend/db/` và `backend/data/` | Schema SQL Server 2025 và dữ liệu nguồn có nhãn. Khi nối RAG, thêm bộ truy xuất vào `backend/src/services/knowledge/`. |
+| `backend/.env.example` | Mẫu cấu hình Gemini, SQL Server và TextBee. Khi tích hợp SMS, đặt client và logic gửi trong `backend/src/services/alerts/`. |
 
 ## Phạm vi và hành vi của bản thi
 
 - **Giao diện và theo dõi:** Giữ WXT + TypeScript + React + Tailwind. Ưu tiên Zalo Web cho tự theo dõi, mặc định tắt và xin quyền theo website khi người dùng bật. Dùng content script và `MutationObserver` để nhận nội dung mới, lọc trùng và bỏ ô nhập liệu. Giữ Quét nhanh trên các trang khác.
-- **Nhận diện:** Giữ Python + FastAPI + Pydantic. Tách URL, kiểm tra tên miền và dấu hiệu giả mạo mà không tải trang đích người dùng gửi. Gọi Gemini 3.1 Flash-Lite cho ca cần phân tích sâu. Mức Xanh nghĩa là chưa thấy dấu hiệu đáng ngờ trong nội dung được kiểm tra.
-- **Ảnh/QR:** Người dùng chủ động chọn ảnh. OpenCV nhận diện mã, giải mã và phân biệt URL với VietQR. Sau đó mới đối chiếu ngân hàng, tài khoản hoặc số tiền nếu có đủ dữ liệu. Tesseract với dữ liệu `vie` và `eng` đọc chữ khi cần. Ảnh biên lai không xác minh tiền đã về.
+- **Nhận diện:** Node.js và Express chạy bộ luật. Tách URL, kiểm tra tên miền và dấu hiệu giả mạo mà không tải trang đích người dùng gửi. Gọi Gemini 3.1 Flash-Lite cho ca cần phân tích sâu. Mức Xanh nghĩa là chưa thấy dấu hiệu đáng ngờ trong nội dung được kiểm tra.
+- **Ảnh/QR:** Người dùng chủ động chọn ảnh. Dự kiến dùng jsQR để đọc mã rồi phân biệt URL với VietQR và đối chiếu ngân hàng, tài khoản hoặc số tiền nếu có đủ dữ liệu. Dùng Tesseract.js với dữ liệu `vie` và `eng` để đọc chữ khi cần. Ảnh biên lai không xác minh tiền đã về.
 - **Kho tri thức:** Dùng `gemini-embedding-001` với 768 chiều cho cùng một không gian vector ở lúc nhập dữ liệu và lúc truy vấn. Truy xuất bằng `VECTOR_DISTANCE('cosine', ...)` trên SQL Server 2025, đưa đoạn trích và nguồn cho Gemini. Khi truy xuất lỗi, vẫn trả kết quả từ các tầng còn dùng được và báo thiếu dữ liệu.
-- **SMS:** Sau khi người dùng xem trước và xác nhận, FastAPI gửi bản tóm tắt qua `POST /gateway/send-sms` của TextBee tới số đã định cấu hình. Lưu `smsBatchId` để kiểm tra trạng thái. Chỉ hiện **Đã gửi** khi trạng thái là `sent` hoặc `delivered`. Dùng chống gửi trùng và giới hạn tần suất. Khi không gửi được, hiển thị **Sao chép cảnh báo**.
+- **SMS:** Sau khi người dùng xem trước và xác nhận, Express gửi bản tóm tắt qua `POST /gateway/send-sms` của TextBee tới số đã định cấu hình. Lưu `smsBatchId` để kiểm tra trạng thái. Chỉ hiện **Đã gửi** khi trạng thái là `sent` hoặc `delivered`. Dùng chống gửi trùng và giới hạn tần suất. Khi không gửi được, hiển thị **Sao chép cảnh báo**.
 
 ## Thứ tự triển khai
 
