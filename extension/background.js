@@ -175,6 +175,15 @@ async function saveAutowatchResult(
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "META_OPEN_EXPLANATION" && sender.tab?.id != null && message.result) {
+    const tabId = sender.tab.id;
+    const key = "metaExplanation:" + tabId;
+    Promise.all([
+      chrome.sidePanel.open({ tabId }),
+      chrome.storage.session.set({ [key]: { ...message.result, source: "autowatch", platform: "meta", focusExplanation: Date.now() } }),
+    ]).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (message?.type === "AUTOWATCH_OPEN_EXPLANATION") {
     if (sender.tab?.id !== undefined) {
       chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {});
@@ -304,3 +313,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return true;
 });
+
+chrome.tabs?.onRemoved.addListener(tabId => chrome.storage.session.remove("metaExplanation:" + tabId));

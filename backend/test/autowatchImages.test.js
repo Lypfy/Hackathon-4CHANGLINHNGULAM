@@ -81,6 +81,7 @@ function createHarness() {
       storage: { local: { get() {} }, onChanged: { addListener() {} } },
     },
   });
+  vm.runInContext(readFileSync(new URL("../../extension/content/autowatchShared.js", import.meta.url), "utf8"), context);
   const source = readFileSync(new URL("../../extension/content/zaloAutowatch.js", import.meta.url), "utf8");
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
     autowatchEnabled = true;
