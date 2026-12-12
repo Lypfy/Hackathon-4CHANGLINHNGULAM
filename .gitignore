@@ -33,3 +33,21 @@ htmlcov/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Android / Gradle (android/ & mobile/)
+.gradle/
+.kotlin/
+android/**/build/
+android/.idea/
+android/local.properties
+mobile/**/build/
+mobile/.idea/
+mobile/local.properties
+local.properties
+*.iml
+*.apk
+*.aab
+*.ap_
+*.dex
+.cxx/
+captures/
