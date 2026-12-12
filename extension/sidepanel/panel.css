@@ -114,6 +114,68 @@ body {
   width: 24px;
   height: 24px;
   cursor: pointer;
+  flex-shrink: 0;
+}
+
+.toggle-subrow {
+  margin-top: 4px;
+}
+
+.toggle-row input[type="checkbox"]:disabled + span {
+  opacity: 0.55;
+}
+
+.toggle-hint {
+  margin: 2px 0 0 34px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.settings-box {
+  margin-top: 12px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--surface);
+}
+
+.settings-summary {
+  min-height: 48px;
+  padding: 10px 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+
+.settings-body {
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.text-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 18px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background-color: var(--bg);
+}
+
+.text-input:focus {
+  outline: 3px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.settings-status {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .field-label {

@@ -169,3 +169,102 @@ test("QR fields reach the Side Panel API response with account masking", async (
     account: "****9012", amount: 0, message: "Thanh toan", url: null,
   });
 });
+
+test("analyze-batch returns per-item redFlags, advice and URL checks, and recipient settings normalize Vietnamese phones", async t => {
+  const smsCalls = [];
+  const server = createApp({
+    apiKey: "test-key",
+    retrieve: async () => [],
+    listScenarios: async () => [{ id: "SC003", name: "Chiếm đoạt OTP", description: "Đòi OTP" }],
+    listTextRules: offlineDeps.listTextRules,
+    analyzeUrl: offlineDeps.analyzeUrl,
+    analyzeBatchWithAi: async () => [
+      {
+        id: 0,
+        level: "YELLOW",
+        confidence: 0.8,
+        scenarioId: null,
+        redFlags: ["Yêu cầu giấy tờ cá nhân"],
+        advice: ["Gọi điện xác minh trước khi gửi"],
+        summaryForElder: "Cần xác minh.",
+      },
+      {
+        id: 1,
+        level: "GREEN",
+        confidence: 0.9,
+        scenarioId: null,
+        redFlags: [],
+        advice: [],
+        summaryForElder: "Có link chặn.",
+      },
+    ],
+    sendAlertSms: async input => {
+      smsCalls.push(input);
+      return { triggered: true, status: "pending", recipients: 1 };
+    },
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Api-Key": "test-key",
+    Origin: "chrome-extension://any-judge-machine-id",
+  };
+
+  assert.equal((await fetch(base + "/health", { headers: { Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await fetch(base + "/health", { headers })).status, 200);
+
+  const invalidBatch = await fetch(base + "/analyze-batch", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ items: [] }),
+  });
+  assert.equal(invalidBatch.status, 400);
+
+  const batchRes = await fetch(base + "/analyze-batch", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      items: [
+        { id: 0, text: "Bạn cần xuất trình giấy tờ cho tôi" },
+        { id: 1, text: "Truy cập https://blocked-scam.invalid ngay" },
+      ],
+    }),
+  });
+  assert.equal(batchRes.status, 200);
+  const { results } = await batchRes.json();
+  assert.equal(results.length, 2);
+  assert.equal(results[0].level, "YELLOW");
+  assert.ok(results[0].reasons.some(r => r.message === "Yêu cầu giấy tờ cá nhân"));
+  assert.ok(results[0].advice.includes("Gọi điện xác minh trước khi gửi"));
+  assert.equal(results[1].level, "RED");
+  assert.ok(results[1].reasons.some(r => r.code === "URL_BLACKLIST"));
+
+  const badPhone = await fetch(base + "/settings/recipients", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ phones: ["abc"] }),
+  });
+  assert.equal(badPhone.status, 400);
+
+  const savedPhones = await fetch(base + "/settings/recipients", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ phones: ["0824 090 091", "+84824090091"] }),
+  });
+  assert.equal(savedPhones.status, 200);
+  assert.deepEqual(await savedPhones.json(), {
+    recipients: ["+84824090091"],
+    custom: true,
+  });
+
+  const alertRes = await fetch(base + "/alert", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ requestId: results[1].requestId, confirmed: true }),
+  });
+  assert.equal(alertRes.status, 200);
+  assert.deepEqual(smsCalls[0].recipientsOverride, ["+84824090091"]);
+});

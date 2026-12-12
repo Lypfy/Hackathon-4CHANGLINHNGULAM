@@ -15,6 +15,7 @@ let currentResult = null;
 let isAnalyzing = false;
 let pendingSms = null;
 let isAlerting = false;
+let recipientsSynced = false;
 
 function showNotice(msg = "") {
   $("input-notice").textContent = msg;
@@ -122,6 +123,11 @@ function renderResult(result) {
   $("result-headline").textContent = `${meta.icon} ${headline}`;
   $("result-disclaimer").hidden = level !== "GREEN";
 
+  if (result.source === "autowatch" && result.focusExplanation) {
+    $("check-input").value = result.analyzedText || "";
+    setImagePreview(result.analyzedImage || null);
+  }
+
   renderSmsStatus(result.sms);
 
   const qrRows = result.qr?.found
@@ -185,8 +191,9 @@ function renderResult(result) {
     const target = $("reasons-section").hidden
       ? $("result-section")
       : $("reasons-section");
-    requestAnimationFrame(() =>
-      target.scrollIntoView({ behavior: "smooth", block: "start" }),
+    setTimeout(
+      () => target.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80,
     );
   }
 }
@@ -277,6 +284,66 @@ async function sendManualAlert() {
   }
 }
 
+function updateRecipientStatus(msg, isError = false) {
+  const el = $("recipient-status");
+  el.textContent = msg;
+  el.style.color = isError ? "var(--red-text)" : "var(--muted)";
+}
+
+async function syncRecipients(rawText, { manual = false } = {}) {
+  const phones = String(rawText || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (manual) $("save-recipients-btn").disabled = true;
+  try {
+    const data = await api("/api/settings/recipients", { phones }, 6000);
+    await chrome.storage.local.set({ recipientPhonesInput: rawText.trim() });
+    if (Array.isArray(data.recipients) && data.recipients.length > 0) {
+      if (!$("recipient-phones-input").value.trim()) {
+        $("recipient-phones-input").value = data.recipients.join(", ");
+      }
+      updateRecipientStatus(`Đang nhận SMS: ${data.recipients.join(", ")}`);
+    } else {
+      updateRecipientStatus("Chưa có số người thân nào được cấu hình.");
+    }
+    recipientsSynced = true;
+    if (manual) await pollHealth();
+  } catch (err) {
+    if (manual) {
+      updateRecipientStatus(
+        err instanceof Error ? err.message : "Không lưu được số điện thoại.",
+        true,
+      );
+    }
+  } finally {
+    if (manual) $("save-recipients-btn").disabled = false;
+  }
+}
+
+async function loadInitialRecipients() {
+  const { recipientPhonesInput } = await chrome.storage.local.get({
+    recipientPhonesInput: "",
+  });
+  if (recipientPhonesInput) {
+    $("recipient-phones-input").value = recipientPhonesInput;
+    await syncRecipients(recipientPhonesInput);
+    return;
+  }
+  try {
+    const data = await api("/api/settings/recipients", null, 4000);
+    if (Array.isArray(data.recipients) && data.recipients.length > 0) {
+      $("recipient-phones-input").value = data.recipients.join(", ");
+      updateRecipientStatus(`Đang nhận SMS: ${data.recipients.join(", ")}`);
+    } else {
+      updateRecipientStatus("Chưa có số nhận SMS.");
+    }
+    recipientsSynced = true;
+  } catch {
+    // Wait until backend comes online.
+  }
+}
+
 async function pollHealth() {
   const srv = $("status-server");
   const sms = $("status-sms");
@@ -287,7 +354,11 @@ async function pollHealth() {
     sms.textContent =
       data.device === "online" ? "Báo tin: Đã cấu hình" : "Báo tin: Chưa cấu hình";
     sms.className = `status-pill ${data.device === "online" ? "status-ok" : "status-warn"}`;
+    if (data.ok && !recipientsSynced) {
+      void loadInitialRecipients();
+    }
   } catch {
+    recipientsSynced = false;
     srv.textContent = "Máy chủ: Chưa kết nối";
     srv.className = "status-pill status-error";
     sms.textContent = "Báo tin: Chưa rõ";
@@ -305,12 +376,29 @@ async function consumePendingCheck(pending) {
 }
 
 async function init() {
-  const { autowatchEnabled } = await chrome.storage.local.get({
-    autowatchEnabled: false,
-  });
+  const { autowatchEnabled, autoScanImagesEnabled, recipientPhonesInput } =
+    await chrome.storage.local.get({
+      autowatchEnabled: false,
+      autoScanImagesEnabled: false,
+      recipientPhonesInput: "",
+    });
   $("autowatch-toggle").checked = Boolean(autowatchEnabled);
-  $("autowatch-toggle").addEventListener("change", (e) =>
-    chrome.storage.local.set({ autowatchEnabled: e.target.checked }),
+  $("autoscan-images-toggle").checked = Boolean(autoScanImagesEnabled);
+  $("autoscan-images-toggle").disabled = !autowatchEnabled;
+  if (recipientPhonesInput) {
+    $("recipient-phones-input").value = recipientPhonesInput;
+  }
+
+  $("autowatch-toggle").addEventListener("change", (e) => {
+    const enabled = e.target.checked;
+    $("autoscan-images-toggle").disabled = !enabled;
+    chrome.storage.local.set({ autowatchEnabled: enabled });
+  });
+  $("autoscan-images-toggle").addEventListener("change", (e) =>
+    chrome.storage.local.set({ autoScanImagesEnabled: e.target.checked }),
+  );
+  $("save-recipients-btn").addEventListener("click", () =>
+    syncRecipients($("recipient-phones-input").value, { manual: true }),
   );
 
   $("analyze-btn").addEventListener("click", () => runAnalyze());

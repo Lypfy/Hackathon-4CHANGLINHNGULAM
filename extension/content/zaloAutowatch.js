@@ -8,14 +8,20 @@
 
   const HEADER_TITLE_SELECTOR =
     "header .header-title, .thread-chat-title, [data-id='div_Main_TabHeader'] .header-title";
+  const EXCLUDED_IMG_ANCESTOR =
+    ".zavatar, .avatar, [class*='avatar'], [class*='reaction'], [class*='emoji'], [class*='sticker']";
   const MAX_BATCH_ITEMS = 6;
   const RECENT_SCAN_COUNT = 8;
   const DEBOUNCE_MS = 350;
   const MIN_INTERVAL_MS = 800;
   const MAX_CACHE_ENTRIES = 100;
+  const MIN_CONTENT_IMG_PX = 90;
+  const MAX_IMG_CAPTURE_PX = 1600;
 
   const SENSITIVE_RE =
-    /(otp|mật khẩu|mat khau|password|mã pin|ma pin|căn cước|can cuoc|cccd|cmnd|hộ chiếu|ho chieu|giấy tờ|giay to|sinh trắc|sinh trac|khuôn mặt|khuon mat|vneid|định danh|dinh danh|công an|cong an|tòa án|toa an|viện kiểm sát|vien kiem sat|thuế|nộp phạt|nop phat|bưu phẩm|buu pham|khóa tài khoản|khoa tai khoan|khóa thẻ|khoa the|ngân hàng|ngan hang|số dư|so du|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|mượn tiền|muon tien|vay tiền|vay tien|trả tiền|tra tien|nạp thẻ|nap the|tài khoản|tai khoan|xác minh|xac minh|nhận thưởng|nhan thuong|trúng thưởng|trung thuong|hoa hồng|hoa hong|việc nhẹ|viec nhe|đầu tư|dau tu|cài app|cai app|gấp|khẩn|chuyen gap|can gap)/i;
+    /(otp|mật khẩu|mat khau|password|mã pin|ma pin|căn cước|can cuoc|cccd|cmnd|hộ chiếu|ho chieu|giấy tờ|giay to|sinh trắc|sinh trac|khuôn mặt|khuon mat|vneid|định danh|dinh danh|công an|cong an|tòa án|toa an|viện kiểm sát|vien kiem sat|thuế|nộp phạt|nop phat|bưu phẩm|buu pham|khóa tài khoản|khoa tai khoan|khóa thẻ|khoa the|ngân hàng|ngan hang|số dư|so du|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|mượn tiền|muon tien|vay tiền|vay tien|trả tiền|tra tien|nạp thẻ|nap the|tài khoản|tai khoan|xác minh|xac minh|nhận thưởng|nhan thuong|trúng thưởng|trung thuong|hoa hồng|hoa hong|việc nhẹ|viec nhe|đầu tư|dau tu|cài app|cai app|mã qr|vietqr|biên lai|bien lai|gấp|khẩn|chuyen gap|can gap)/i;
+  const ACTION_PROMPT_RE =
+    /(gửi|gui|chụp|chup|đưa|dua|cung cấp|cung cap|bấm|bam|nhấp|nhap|truy cập|truy cap|vào link|vao link|quét|quet|đăng nhập|dang nhap|chuyển|chuyen|thanh toán|thanh toan|nộp|nop|đóng tiền|dong tien|hoàn tiền|hoan tien|nhận tiền|nhan tien|xác nhận|xac nhan|liên hệ|lien he|kết bạn|ket ban|tải|cài|cai|mở|mo|giúp|giup|làm hộ|lam ho|mượn|muon|vay)/i;
   const URL_RE =
     /(https?:\/\/[^\s]+|\b[a-z0-9-]+\.(com|vn|net|top|xyz|info|vip|club)(\.[a-z]{2,})?\b)/i;
   const PHONE_RE = /(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/;
@@ -25,16 +31,21 @@
     /^(ok|oke|okay|dạ|da|ừ|ờ|uh|uhm|vâng|vang|alo|hi|hello|haha|hihi|hehe|cảm ơn|cam on|thank|thanks|ăn cơm chưa|an com chua|được rồi|duoc roi)[!.?~ ]*$/i;
 
   let autowatchEnabled = false;
+  let autoScanImagesEnabled = false;
   let observer = null;
   let debounceTimer = null;
   let inFlight = false;
+  let imageInFlight = false;
   let lastRequestAt = 0;
   let chatEpoch = 0;
   let currentChatKey = null;
 
   const pendingBatch = [];
+  const pendingImageQueue = [];
   const resultCache = new Map();
-  const observedNodes = new WeakSet();
+  const imageCache = new Map();
+  const observedTextNodes = new WeakSet();
+  const observedImages = new WeakSet();
 
   function hashText(text) {
     let h = 2166136261;
@@ -45,13 +56,13 @@
     return (h >>> 0).toString(16);
   }
 
-  function rememberResult(hash, result) {
-    if (!result) return;
-    if (resultCache.size >= MAX_CACHE_ENTRIES) {
-      const oldest = resultCache.keys().next().value;
-      if (oldest !== undefined) resultCache.delete(oldest);
+  function rememberCache(map, key, result) {
+    if (!key || !result) return;
+    if (map.size >= MAX_CACHE_ENTRIES) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
     }
-    resultCache.set(hash, result);
+    map.set(key, result);
   }
 
   function sendRuntimeMessage(payload, callback) {
@@ -83,7 +94,7 @@
 
   function passesLocalFilter(text) {
     if (!text || text.length < 3 || TRIVIAL_RE.test(text)) return false;
-    return hasDirectSignal(text) || text.length >= 12;
+    return hasDirectSignal(text) || (text.length >= 10 && ACTION_PROMPT_RE.test(text));
   }
 
   function extractMessageText(node) {
@@ -91,7 +102,14 @@
     const textEl = node.matches(SELECTORS.messageText)
       ? node
       : node.querySelector(SELECTORS.messageText);
-    return (textEl?.textContent || node.textContent || "").trim();
+    if (!textEl) return "";
+    const clone = textEl.cloneNode(true);
+    if (clone instanceof Element) {
+      clone
+        .querySelectorAll(".antiscam-explain-btn, .antiscam-img-bar")
+        .forEach((el) => el.remove());
+    }
+    return (clone.textContent || "").trim();
   }
 
   function getBadgeTarget(node) {
@@ -104,21 +122,57 @@
     const target = getBadgeTarget(node);
     target.querySelector(".antiscam-explain-btn")?.remove();
     Object.assign(target.style, {
+      display: "",
+      boxSizing: "",
+      maxWidth: "",
       backgroundColor: "",
       color: "",
       border: "",
+      boxShadow: "",
+      outline: "",
+      outlineOffset: "",
       borderRadius: "",
       padding: "",
     });
     target.removeAttribute("title");
   }
 
+  function buildActionButton(label, tone, onClick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isRed = tone === "RED";
+    const isNeutral = tone === "NEUTRAL";
+    btn.textContent = label;
+    Object.assign(btn.style, {
+      display: "inline-block",
+      marginTop: "6px",
+      padding: "4px 10px",
+      fontSize: "13px",
+      fontWeight: "700",
+      borderRadius: "6px",
+      border: `1px solid ${isRed ? "#b91c1c" : isNeutral ? "#1d4ed8" : "#b45309"}`,
+      backgroundColor: "#ffffff",
+      color: isRed ? "#7f1d1d" : isNeutral ? "#1d4ed8" : "#78350f",
+      cursor: "pointer",
+    });
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onClick(btn);
+    });
+    return btn;
+  }
+
   function attachMessageBadge(node, result, text = "", isSingle = true) {
     if (!result) {
       const target = getBadgeTarget(node);
       Object.assign(target.style, {
+        display: "block",
+        boxSizing: "border-box",
+        maxWidth: "100%",
         backgroundColor: "#fffbeb",
-        border: "2px dashed #d97706",
+        outline: "2px dashed #d97706",
+        outlineOffset: "-2px",
         borderRadius: "8px",
         padding: "6px 10px",
       });
@@ -133,9 +187,14 @@
     const isRed = result.level === "RED";
 
     Object.assign(target.style, {
+      display: "block",
+      boxSizing: "border-box",
+      maxWidth: "100%",
       backgroundColor: isRed ? "#fef2f2" : "#fffbeb",
       color: isRed ? "#7f1d1d" : "#78350f",
-      border: `2px solid ${isRed ? "#b91c1c" : "#b45309"}`,
+      border: "none",
+      outline: "none",
+      boxShadow: `inset 0 0 0 2px ${isRed ? "#b91c1c" : "#b45309"}`,
       borderRadius: "8px",
       padding: "6px 10px",
     });
@@ -144,25 +203,7 @@
       : "Đáng ngờ – hãy xác minh trước khi làm theo";
 
     target.querySelector(".antiscam-explain-btn")?.remove();
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "antiscam-explain-btn";
-    btn.textContent = "Xem giải thích";
-    Object.assign(btn.style, {
-      display: "block",
-      marginTop: "6px",
-      padding: "4px 10px",
-      fontSize: "13px",
-      fontWeight: "700",
-      borderRadius: "6px",
-      border: `1px solid ${isRed ? "#b91c1c" : "#b45309"}`,
-      backgroundColor: "#ffffff",
-      color: isRed ? "#7f1d1d" : "#78350f",
-      cursor: "pointer",
-    });
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+    const btn = buildActionButton("Xem giải thích", result.level, () => {
       sendRuntimeMessage({
         type: "AUTOWATCH_OPEN_EXPLANATION",
         text,
@@ -170,7 +211,248 @@
         isSingle,
       });
     });
+    btn.className = "antiscam-explain-btn";
     target.appendChild(btn);
+  }
+
+  function isContentImage(img) {
+    if (!(img instanceof HTMLImageElement)) return false;
+    if (img.closest(EXCLUDED_IMG_ANCESTOR)) return false;
+    const src = img.currentSrc || img.src || "";
+    if (!src || src.startsWith("data:image/svg")) return false;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    return w >= MIN_CONTENT_IMG_PX && h >= MIN_CONTENT_IMG_PX;
+  }
+
+  function captureImageSync(img) {
+    const src = img.currentSrc || img.src || "";
+    try {
+      const rawW = img.naturalWidth || img.width;
+      const rawH = img.naturalHeight || img.height;
+      if (rawW > 0 && rawH > 0) {
+        const maxSide = Math.max(rawW, rawH);
+        const scale = maxSide > MAX_IMG_CAPTURE_PX ? MAX_IMG_CAPTURE_PX / maxSide : 1;
+        const w = Math.max(1, Math.round(rawW * scale));
+        const h = Math.max(1, Math.round(rawH * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const mime = Math.max(w, h) <= 900 ? "image/png" : "image/jpeg";
+          const dataUri =
+            mime === "image/jpeg"
+              ? canvas.toDataURL(mime, 0.9)
+              : canvas.toDataURL(mime);
+          if (dataUri && dataUri.length <= 6_800_000) {
+            return { imageBase64: dataUri, srcUrl: src };
+          }
+        }
+      }
+    } catch {
+      // Cross-origin tainted canvas falls back to background service worker fetch.
+    }
+    return { srcUrl: src };
+  }
+
+  function getOrCreateImageBar(img) {
+    const anchor = img.closest("a, picture") || img;
+    const next = anchor.nextElementSibling;
+    if (next && next.classList.contains("antiscam-img-bar")) return next;
+    const bar = document.createElement("div");
+    bar.className = "antiscam-img-bar";
+    Object.assign(bar.style, {
+      display: "block",
+      boxSizing: "border-box",
+      maxWidth: "100%",
+      marginTop: "6px",
+    });
+    anchor.insertAdjacentElement("afterend", bar);
+    return bar;
+  }
+
+  function clearImageDecoration(img) {
+    img.style.outline = "";
+    img.style.outlineOffset = "";
+    img.style.borderRadius = "";
+    const anchor = img.closest("a, picture") || img;
+    const next = anchor.nextElementSibling;
+    if (next && next.classList.contains("antiscam-img-bar")) {
+      next.remove();
+    }
+  }
+
+  function renderManualImageButton(img) {
+    img.style.outline = "";
+    img.style.outlineOffset = "";
+    const bar = getOrCreateImageBar(img);
+    bar.replaceChildren();
+    Object.assign(bar.style, {
+      padding: "0",
+      backgroundColor: "transparent",
+      boxShadow: "none",
+    });
+    const btn = buildActionButton("Kiểm tra ảnh / QR", "NEUTRAL", (buttonEl) => {
+      const captured = captureImageSync(img);
+      const originalLabel = buttonEl.textContent;
+      buttonEl.textContent = "Đang mở kiểm tra...";
+      buttonEl.disabled = true;
+      sendRuntimeMessage(
+        {
+          type: "AUTOWATCH_CHECK_IMAGE_MANUAL",
+          ...captured,
+        },
+        () => {
+          buttonEl.textContent = originalLabel;
+          buttonEl.disabled = false;
+        },
+      );
+    });
+    btn.style.marginTop = "0";
+    bar.appendChild(btn);
+  }
+
+  function applyImageAnalysisDecoration(img, result) {
+    if (!result) {
+      img.style.outline = "2px dashed #d97706";
+      img.style.outlineOffset = "-2px";
+      img.style.borderRadius = "6px";
+      const bar = getOrCreateImageBar(img);
+      bar.replaceChildren();
+      Object.assign(bar.style, {
+        padding: "4px 8px",
+        borderRadius: "6px",
+        backgroundColor: "#fffbeb",
+        color: "#78350f",
+        fontSize: "13px",
+        fontWeight: "600",
+        boxShadow: "inset 0 0 0 1px #d97706",
+      });
+      bar.textContent = "Đang quét ảnh / QR...";
+      return;
+    }
+
+    if (result.level === "GREEN") {
+      clearImageDecoration(img);
+      return;
+    }
+
+    const isRed = result.level === "RED";
+    img.style.outline = `3px solid ${isRed ? "#b91c1c" : "#b45309"}`;
+    img.style.outlineOffset = "-3px";
+    img.style.borderRadius = "6px";
+
+    const bar = getOrCreateImageBar(img);
+    bar.replaceChildren();
+    Object.assign(bar.style, {
+      padding: "6px 10px",
+      borderRadius: "6px",
+      backgroundColor: isRed ? "#fef2f2" : "#fffbeb",
+      color: isRed ? "#7f1d1d" : "#78350f",
+      fontSize: "14px",
+      fontWeight: "700",
+      boxShadow: `inset 0 0 0 2px ${isRed ? "#b91c1c" : "#b45309"}`,
+    });
+    const label = document.createElement("div");
+    label.textContent = isRed
+      ? "Ảnh / QR nguy hiểm – đừng làm theo"
+      : "Ảnh / QR đáng ngờ – hãy xác minh";
+    const btn = buildActionButton("Xem giải thích", result.level, () => {
+      const captured = captureImageSync(img);
+      sendRuntimeMessage({
+        type: "AUTOWATCH_OPEN_EXPLANATION",
+        result,
+        imageBase64: captured.imageBase64 || "",
+        isSingle: true,
+      });
+    });
+    bar.append(label, btn);
+  }
+
+  function flushImageQueue() {
+    if (!autowatchEnabled || !autoScanImagesEnabled || imageInFlight || pendingImageQueue.length === 0) {
+      return;
+    }
+    const item = pendingImageQueue.shift();
+    if (!item || !item.img.isConnected) {
+      flushImageQueue();
+      return;
+    }
+    imageInFlight = true;
+    const reqEpoch = chatEpoch;
+    const captured = captureImageSync(item.img);
+
+    sendRuntimeMessage(
+      {
+        type: "AUTOWATCH_ANALYZE_IMAGE",
+        ...captured,
+        commit: false,
+      },
+      (response) => {
+        imageInFlight = false;
+        if (!response?.ok || !response.result) {
+          renderManualImageButton(item.img);
+        } else {
+          rememberCache(imageCache, item.key, response.result);
+          applyImageAnalysisDecoration(item.img, response.result);
+          if (reqEpoch === chatEpoch && response.result.level !== "GREEN") {
+            sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: response.result });
+          }
+        }
+        if (pendingImageQueue.length > 0) {
+          setTimeout(flushImageQueue, 400);
+        }
+      },
+    );
+  }
+
+  function handleReadyImage(img) {
+    if (!autowatchEnabled || !isContentImage(img)) return;
+    const key = img.currentSrc || img.src || "";
+    const cached = key ? imageCache.get(key) : null;
+    if (cached) {
+      if (cached.level === "GREEN") {
+        if (!autoScanImagesEnabled) renderManualImageButton(img);
+        else clearImageDecoration(img);
+      } else {
+        applyImageAnalysisDecoration(img, cached);
+        sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: cached });
+      }
+      return;
+    }
+
+    if (!autoScanImagesEnabled) {
+      renderManualImageButton(img);
+      return;
+    }
+
+    if (pendingImageQueue.some((q) => q.img === img)) return;
+    if (pendingImageQueue.length >= 4) {
+      const dropped = pendingImageQueue.shift();
+      if (dropped) renderManualImageButton(dropped.img);
+    }
+    applyImageAnalysisDecoration(img, null);
+    pendingImageQueue.push({ img, key });
+    flushImageQueue();
+  }
+
+  function inspectMessageImages(node, { forceRefresh = false } = {}) {
+    if (!autowatchEnabled || !(node instanceof Element)) return;
+    const imgs = node.querySelectorAll("img");
+    imgs.forEach((img) => {
+      if (img.closest(EXCLUDED_IMG_ANCESTOR)) return;
+      if (!forceRefresh && observedImages.has(img)) return;
+      observedImages.add(img);
+      if (img.complete && (img.naturalWidth > 0 || img.width >= MIN_CONTENT_IMG_PX)) {
+        handleReadyImage(img);
+      } else {
+        img.addEventListener("load", () => handleReadyImage(img), { once: true });
+      }
+    });
   }
 
   function scheduleFlush(delayMs = DEBOUNCE_MS) {
@@ -197,57 +479,78 @@
     }
 
     const items = pendingBatch.splice(0, MAX_BATCH_ITEMS);
-    const combinedText = items.map((i) => i.text).join("\n");
     const batchEpoch = chatEpoch;
     inFlight = true;
     lastRequestAt = Date.now();
 
+    const applyItemResult = (item, result) => {
+      rememberCache(resultCache, item.hash, result);
+      if (result.level === "GREEN") {
+        item.nodes.forEach(clearMessageStyle);
+      } else {
+        item.nodes.forEach((n) => attachMessageBadge(n, result, item.text, true));
+      }
+    };
+
+    if (items.length === 1) {
+      const [item] = items;
+      sendRuntimeMessage(
+        { type: "AUTOWATCH_ANALYZE", text: item.text, commit: false },
+        (response) => {
+          inFlight = false;
+          if (!response?.ok || !response.result) {
+            item.nodes.forEach(clearMessageStyle);
+          } else {
+            applyItemResult(item, response.result);
+            if (batchEpoch === chatEpoch && response.result.level !== "GREEN") {
+              sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: response.result });
+            }
+          }
+          if (pendingBatch.length > 0) scheduleFlush(200);
+        },
+      );
+      return;
+    }
+
     sendRuntimeMessage(
       {
-        type: "AUTOWATCH_ANALYZE",
-        text: combinedText,
+        type: "AUTOWATCH_ANALYZE_BATCH",
+        items: items.map((item, id) => ({ id, text: item.text })),
         commit: false,
       },
       (response) => {
         inFlight = false;
-        if (!response?.ok || !response.result) {
+        if (!response?.ok || !Array.isArray(response.results)) {
           items.forEach((item) => item.nodes.forEach(clearMessageStyle));
           if (pendingBatch.length > 0) scheduleFlush(200);
           return;
         }
-
-        const { result } = response;
-        if (result.level === "GREEN") {
-          items.forEach((item) => {
-            rememberResult(item.hash, result);
+        const byId = new Map(response.results.map((r) => [r.id, r]));
+        let topResult = null;
+        items.forEach((item, id) => {
+          const result = byId.get(id);
+          if (!result) {
             item.nodes.forEach(clearMessageStyle);
-          });
-        } else {
-          const hasAnyDirect = items.some((i) => i.direct);
-          const isSingle = items.length === 1;
-          items.forEach((item) => {
-            if (!hasAnyDirect || item.direct || isSingle) {
-              if (isSingle) rememberResult(item.hash, result);
-              item.nodes.forEach((n) =>
-                attachMessageBadge(n, result, item.text, isSingle),
-              );
-            } else {
-              item.nodes.forEach(clearMessageStyle);
-            }
-          });
-          if (batchEpoch === chatEpoch) {
-            sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result });
+            return;
           }
+          applyItemResult(item, result);
+          if (result.level === "RED") topResult = result;
+          else if (result.level === "YELLOW" && topResult?.level !== "RED") topResult = result;
+        });
+        if (topResult && batchEpoch === chatEpoch) {
+          sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: topResult });
         }
-
         if (pendingBatch.length > 0) scheduleFlush(200);
       },
     );
   }
 
   function enqueueMessage(node) {
-    if (!autowatchEnabled || observedNodes.has(node)) return;
-    observedNodes.add(node);
+    if (!autowatchEnabled) return;
+    inspectMessageImages(node);
+
+    if (observedTextNodes.has(node)) return;
+    observedTextNodes.add(node);
 
     const text = extractMessageText(node);
     if (!passesLocalFilter(text)) return;
@@ -276,7 +579,6 @@
       nodes: [node],
       text,
       hash,
-      direct: hasDirectSignal(text),
     });
     scheduleFlush();
   }
@@ -290,8 +592,25 @@
   function scanRecentInContainer() {
     if (!autowatchEnabled) return;
     const all = getContainerMessages();
-    all.slice(0, -RECENT_SCAN_COUNT).forEach((n) => observedNodes.add(n));
+    all.slice(0, -RECENT_SCAN_COUNT).forEach((n) => {
+      observedTextNodes.add(n);
+    });
     all.slice(-RECENT_SCAN_COUNT).forEach(enqueueMessage);
+  }
+
+  function refreshImagesForModeChange() {
+    while (pendingImageQueue.length > 0) {
+      const item = pendingImageQueue.pop();
+      if (item) clearImageDecoration(item.img);
+    }
+    if (!autowatchEnabled) {
+      document
+        .querySelectorAll(".antiscam-img-bar")
+        .forEach((bar) => bar.remove());
+      return;
+    }
+    const recent = getContainerMessages().slice(-RECENT_SCAN_COUNT);
+    recent.forEach((node) => inspectMessageImages(node, { forceRefresh: true }));
   }
 
   function getChatKey() {
@@ -309,6 +628,10 @@
     while (pendingBatch.length > 0) {
       const item = pendingBatch.pop();
       if (item) item.nodes.forEach(clearMessageStyle);
+    }
+    while (pendingImageQueue.length > 0) {
+      const item = pendingImageQueue.pop();
+      if (item) clearImageDecoration(item.img);
     }
     sendRuntimeMessage({ type: "AUTOWATCH_RESET" });
   }
@@ -337,15 +660,39 @@
       for (const mutation of mutations) {
         for (const added of mutation.addedNodes) {
           if (!(added instanceof Element)) continue;
+          if (
+            added.classList.contains("antiscam-img-bar") ||
+            added.classList.contains("antiscam-explain-btn")
+          ) {
+            continue;
+          }
+          if (added.tagName === "IMG") {
+            const parentMsg = added.closest(SELECTORS.messageItem);
+            if (parentMsg && parentMsg.closest(SELECTORS.chatContainer)) {
+              inspectMessageImages(parentMsg);
+            }
+            continue;
+          }
           const items = added.matches(SELECTORS.messageItem)
             ? [added]
             : [...added.querySelectorAll(SELECTORS.messageItem)];
-          for (const item of items) {
+          if (items.length === 0) {
+            const parentMsg = added.closest(SELECTORS.messageItem);
             if (
-              !observedNodes.has(item) &&
-              item.closest(SELECTORS.chatContainer)
+              parentMsg &&
+              parentMsg.closest(SELECTORS.chatContainer) &&
+              added.querySelector("img")
             ) {
-              batch.push(item);
+              inspectMessageImages(parentMsg);
+            }
+          }
+          for (const item of items) {
+            if (item.closest(SELECTORS.chatContainer)) {
+              if (!observedTextNodes.has(item)) {
+                batch.push(item);
+              } else {
+                inspectMessageImages(item);
+              }
             }
           }
         }
@@ -355,7 +702,7 @@
         if (!switchedByHeader) resetForChatSwitch(nextKey);
         batch
           .slice(0, -RECENT_SCAN_COUNT)
-          .forEach((n) => observedNodes.add(n));
+          .forEach((n) => observedTextNodes.add(n));
         batch.slice(-RECENT_SCAN_COUNT).forEach(enqueueMessage);
         return;
       }
@@ -369,16 +716,29 @@
     observer.observe(document.body, { childList: true, subtree: true });
   }
 
-  chrome.storage.local.get({ autowatchEnabled: false }, (data) => {
-    autowatchEnabled = Boolean(data.autowatchEnabled);
-    if (autowatchEnabled) scanRecentInContainer();
-  });
+  chrome.storage.local.get(
+    { autowatchEnabled: false, autoScanImagesEnabled: false },
+    (data) => {
+      autowatchEnabled = Boolean(data.autowatchEnabled);
+      autoScanImagesEnabled = Boolean(data.autoScanImagesEnabled);
+      if (autowatchEnabled) scanRecentInContainer();
+    },
+  );
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "local" && changes.autowatchEnabled) {
+    if (areaName !== "local") return;
+    if (changes.autowatchEnabled) {
       autowatchEnabled = Boolean(changes.autowatchEnabled.newValue);
-      if (autowatchEnabled) scanRecentInContainer();
-      else resetForChatSwitch(currentChatKey);
+      if (autowatchEnabled) {
+        scanRecentInContainer();
+      } else {
+        resetForChatSwitch(currentChatKey);
+        refreshImagesForModeChange();
+      }
+    }
+    if (changes.autoScanImagesEnabled) {
+      autoScanImagesEnabled = Boolean(changes.autoScanImagesEnabled.newValue);
+      refreshImagesForModeChange();
     }
   });
 

@@ -31,12 +31,19 @@ export async function getPool() {
   return poolPromise;
 }
 
+const STATIC_CACHE_TTL_MS = 5 * 60 * 1000;
+let textRulesCache = null;
+let scenariosCache = null;
+
 /** @returns {Promise<Array<{id:string, phrases:string[], message:string}>>} */
 export async function listTextRules() {
+  if (textRulesCache && textRulesCache.expiresAt > Date.now()) {
+    return textRulesCache.value;
+  }
   const pool = await getPool();
   const result = await pool.request().query(
     'SELECT id, phrases, message FROM dbo.text_rules WHERE enabled = 1 ORDER BY id');
-  return result.recordset.map(row => {
+  const rows = result.recordset.map(row => {
     const phrases = JSON.parse(row.phrases);
     if (!Array.isArray(phrases) || !phrases.length ||
         !phrases.every(phrase => typeof phrase === 'string' && phrase.trim())) {
@@ -44,11 +51,17 @@ export async function listTextRules() {
     }
     return { id: row.id, phrases, message: row.message };
   });
+  textRulesCache = { value: rows, expiresAt: Date.now() + STATIC_CACHE_TTL_MS };
+  return rows;
 }
 
 export async function listScenarios() {
+  if (scenariosCache && scenariosCache.expiresAt > Date.now()) {
+    return scenariosCache.value;
+  }
   const pool = await getPool();
   const result = await pool.request().query('SELECT id, name, description FROM dbo.scenarios ORDER BY id');
+  scenariosCache = { value: result.recordset, expiresAt: Date.now() + STATIC_CACHE_TTL_MS };
   return result.recordset;
 }
 
@@ -170,6 +183,8 @@ export async function queryDocuments(embedding, topK) {
 }
 
 export async function closeDatabase() {
+  textRulesCache = null;
+  scenariosCache = null;
   const pending = poolPromise;
   poolPromise = undefined;
   if (pending) await (await pending).close();

@@ -1,16 +1,41 @@
 // @ts-check
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import express, { Router } from "express";
 import { createExtensionAuth } from "../middleware/auth.js";
 import { runAnalysis } from "../services/orchestrator.js";
-import { checkDbHealth, logCheck, logSms } from "../services/db.js";
+import { analyzeBatchWithAi } from "../services/aiService.js";
+import { retrieve } from "../services/ragService.js";
+import { analyzeUrl } from "../services/urlAnalyzer.js";
+import { assess, score } from "../services/scorer.js";
+import { checkDbHealth, listScenarios, listTextRules, logCheck, logSms } from "../services/db.js";
 import { getAlertSmsStatus, sendAlertSms } from "../services/smsService.js";
 import { ImageScanError, readAnalysisImage } from "../utils/imageInput.js";
 import { getRequestMeta, saveRequestMeta } from "../utils/requestCache.js";
+import { extractUrls } from "../utils/textExtract.js";
 
 const parseJson = express.json({ limit: "10mb" });
 const sources = new Set(["sidepanel", "contextmenu", "autowatch"]);
+
+/** @param {string} raw */
+export function normalizeRecipientPhone(raw) {
+  const cleaned = raw.trim().replace(/[\s().-]/g, "");
+  if (!cleaned) return "";
+  if (/^0[35789]\d{8}$/.test(cleaned)) return `+84${cleaned.slice(1)}`;
+  if (/^84[35789]\d{8}$/.test(cleaned)) return `+${cleaned}`;
+  return cleaned;
+}
+
+function readEnvRecipients() {
+  return [
+    ...new Set(
+      (process.env.ALERT_RECIPIENTS ?? "")
+        .split(",")
+        .map(normalizeRecipientPhone)
+        .filter(Boolean),
+    ),
+  ];
+}
 
 /**
  * @param {unknown} body
@@ -47,29 +72,96 @@ export async function validateAnalyzeInput(body) {
   return { ok: true };
 }
 
-const services = { runAnalysis, sendAlertSms, getAlertSmsStatus, checkDbHealth, logCheck, logSms };
+const services = {
+  runAnalysis,
+  analyzeBatchWithAi,
+  retrieve,
+  analyzeUrl,
+  listScenarios,
+  listTextRules,
+  sendAlertSms,
+  getAlertSmsStatus,
+  checkDbHealth,
+  logCheck,
+  logSms,
+};
+
+/** @typedef {{ id: number, level: 'RED'|'YELLOW'|'GREEN', confidence: number, scenarioId: string | null, redFlags: string[], advice: string[], summaryForElder: string }} BatchAiItem */
 
 /** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string}} [options] */
 export function createDeepAnalysisRouter(options = {}) {
   const deps = { ...services, ...options };
   const { allowExtension, requireApiKey } = createExtensionAuth(options);
   const router = Router();
+  /** @type {string[] | null} */
+  let runtimeRecipients = null;
 
-  router.all(["/health", "/analyze", "/alert", "/alert/:requestId"], allowExtension);
+  const activeRecipients = () => runtimeRecipients ?? readEnvRecipients();
+
+  router.all(
+    ["/health", "/analyze", "/analyze-batch", "/settings/recipients", "/alert", "/alert/:requestId"],
+    allowExtension,
+  );
+
   router.get("/health", async (_request, response) => {
-    const dbConfigured = Boolean(process.env.SQL_CONNECTION_STRING?.trim() ||
-      process.env.SQLSERVER_CONNECTION_STRING?.trim() ||
-      ["DB_SERVER", "DB_DATABASE", "DB_USER", "DB_PASSWORD"].every(key => process.env[key]?.trim()));
-    const db = dbConfigured ? await Promise.race([
-      Promise.resolve().then(() => deps.checkDbHealth()).catch(() => "error"),
-      sleep(2000, "error", { ref: false }),
-    ]) : "disabled";
+    const dbConfigured = Boolean(
+      process.env.SQL_CONNECTION_STRING?.trim() ||
+        process.env.SQLSERVER_CONNECTION_STRING?.trim() ||
+        ["DB_SERVER", "DB_DATABASE", "DB_USER", "DB_PASSWORD"].every(key => process.env[key]?.trim()),
+    );
+    const db = dbConfigured
+      ? await Promise.race([
+          Promise.resolve().then(() => deps.checkDbHealth()).catch(() => "error"),
+          sleep(2000, "error", { ref: false }),
+        ])
+      : "disabled";
     response.json({
       ok: true,
       ai: process.env.GEMINI_API_KEY?.trim() ? "configured" : "disabled",
-      device: process.env.TEXTBEE_API_KEY?.trim() && process.env.TEXTBEE_DEVICE_ID?.trim() &&
-        process.env.ALERT_RECIPIENTS?.trim() ? "online" : "offline",
+      device:
+        process.env.TEXTBEE_API_KEY?.trim() &&
+        process.env.TEXTBEE_DEVICE_ID?.trim() &&
+        activeRecipients().length > 0
+          ? "online"
+          : "offline",
       db,
+    });
+  });
+
+  router.get("/settings/recipients", requireApiKey, (_request, response) => {
+    return response.set("Cache-Control", "no-store").json({
+      recipients: activeRecipients(),
+      custom: runtimeRecipients !== null,
+    });
+  });
+
+  router.post("/settings/recipients", requireApiKey, parseJson, (request, response) => {
+    const rawPhones = request.body?.phones;
+    if (!Array.isArray(rawPhones) || rawPhones.some(p => typeof p !== "string")) {
+      return response.status(400).json({ detail: "Danh sách số điện thoại không hợp lệ." });
+    }
+    const normalized = [
+      ...new Set(rawPhones.map(normalizeRecipientPhone).filter(Boolean)),
+    ];
+    if (normalized.length === 0) {
+      runtimeRecipients = null;
+      return response.set("Cache-Control", "no-store").json({
+        recipients: activeRecipients(),
+        custom: false,
+      });
+    }
+    if (
+      normalized.length > 3 ||
+      !normalized.every(phone => /^\+[1-9]\d{7,14}$/.test(phone))
+    ) {
+      return response.status(400).json({
+        detail: "Nhập tối đa 3 số điện thoại hợp lệ (ví dụ: 0912345678 hoặc +84912345678).",
+      });
+    }
+    runtimeRecipients = normalized;
+    return response.set("Cache-Control", "no-store").json({
+      recipients: runtimeRecipients,
+      custom: true,
     });
   });
 
@@ -80,32 +172,165 @@ export function createDeepAnalysisRouter(options = {}) {
     // Forward only the fields in the public contract.
     const { source, text, url, imageBase64 } = input;
     const result = await deps.runAnalysis({ source, text, url, imageBase64, image: validation.image });
-    const hash = createHash("sha256").update(JSON.stringify([text?.trim() ?? "", url?.trim() ?? "", imageBase64 ?? ""])).digest("hex");
+    const hash = createHash("sha256")
+      .update(JSON.stringify([text?.trim() ?? "", url?.trim() ?? "", imageBase64 ?? ""]))
+      .digest("hex");
     const audit = {
-      requestId: result.requestId, source, level: result.level,
-      scenarioId: result.scenario?.id ?? null, contentHash: hash,
+      requestId: result.requestId,
+      source,
+      level: result.level,
+      scenarioId: result.scenario?.id ?? null,
+      contentHash: hash,
     };
     const checkLogged = Promise.resolve().then(() => deps.logCheck(audit)).then(() => true, () => false);
-    saveRequestMeta(result.requestId, { level: result.level, scenarioName: result.scenario?.name ?? null, hash, checkLogged });
+    saveRequestMeta(result.requestId, {
+      level: result.level,
+      scenarioName: result.scenario?.name ?? null,
+      hash,
+      checkLogged,
+    });
     return response.set("Cache-Control", "no-store").json(result);
+  });
+
+  router.post("/analyze-batch", requireApiKey, parseJson, async (request, response) => {
+    const rawItems = request.body?.items;
+    if (
+      !Array.isArray(rawItems) ||
+      rawItems.length === 0 ||
+      rawItems.length > 6 ||
+      rawItems.some(
+        i =>
+          !Number.isInteger(i?.id) ||
+          typeof i?.text !== "string" ||
+          !i.text.trim() ||
+          i.text.length > 2000,
+      )
+    ) {
+      return response.status(400).json({ detail: "Cần danh sách từ 1 đến 6 tin nhắn hợp lệ." });
+    }
+    const items = rawItems.map(({ id, text }) => ({ id: Number(id), text: String(text).trim() }));
+    const combined = items.map(i => i.text).join("\n").slice(0, 8000);
+    const itemUrlLists = items.map(i => extractUrls(i.text));
+    const uniqueUrls = [...new Set(itemUrlLists.flat())].slice(0, 3);
+
+    const [docs, scenarios, urlEntries, localAssessments] = await Promise.all([
+      Promise.resolve().then(() => deps.retrieve(combined, 3)).catch(() => []),
+      Promise.resolve().then(() => deps.listScenarios()).catch(() => []),
+      Promise.all(
+        uniqueUrls.map(u =>
+          Promise.resolve()
+            .then(() => deps.analyzeUrl(u))
+            .then(rep => /** @type {const} */ ([u, rep]))
+            .catch(() => /** @type {const} */ ([u, null])),
+        ),
+      ),
+      Promise.all(items.map(i => assess(i.text, deps.listTextRules))),
+    ]);
+
+    const urlMap = new Map(urlEntries);
+    /** @type {BatchAiItem[]} */
+    let aiItems = [];
+    try {
+      aiItems = await deps.analyzeBatchWithAi({ items, docs });
+    } catch {
+      aiItems = [];
+    }
+    const byId = new Map(aiItems.map(r => [r.id, r]));
+
+    const results = items.map((item, idx) => {
+      const aiReport = byId.get(item.id) ?? null;
+      const checkedItemUrls = itemUrlLists[idx].filter(u => urlMap.has(u));
+      const itemUrlReports = checkedItemUrls.flatMap(u => {
+        const rep = urlMap.get(u);
+        return rep ? [rep] : [];
+      });
+      const urlFailed = checkedItemUrls.some(u => !urlMap.get(u));
+      const local = localAssessments[idx];
+      /** @type {import("../types/analysis.js").Reason[]} */
+      const extraReasons = [
+        ...local.signals.map((/** @type {string} */ message, /** @type {number} */ i) => ({
+          code: `TEXT_RULE_${i + 1}`,
+          severity: /** @type {'critical'|'warning'} */ (local.risk === "red" ? "critical" : "warning"),
+          message,
+        })),
+        ...(aiReport?.redFlags ?? []).filter(Boolean).map((message, i) => ({
+          code: `AI_FLAG_${i + 1}`,
+          severity: /** @type {'warning'|'info'} */ (aiReport?.level === "RED" ? "warning" : "info"),
+          message,
+        })),
+      ];
+
+      const scored = score({
+        source: "autowatch",
+        coverage: {
+          ai: aiReport ? "ok" : "error",
+          url: checkedItemUrls.length ? (urlFailed ? "error" : "ok") : "skipped",
+          qr: "skipped",
+          ocr: "skipped",
+          rag: docs.length ? "ok" : "skipped",
+          blacklist: "skipped",
+        },
+        aiReport,
+        scenarios,
+        urlReports: [...itemUrlReports, { reasons: extraReasons }],
+      });
+
+      const advice = [
+        ...new Set([...scored.advice, ...(aiReport?.advice ?? []).filter(Boolean)]),
+      ];
+      const requestId = randomUUID();
+      const hash = createHash("sha256").update(item.text).digest("hex");
+      saveRequestMeta(requestId, {
+        level: scored.level,
+        scenarioName: scored.scenario?.name ?? null,
+        hash,
+        checkLogged: Promise.resolve(false),
+      });
+      return {
+        id: item.id,
+        ...scored,
+        advice,
+        requestId,
+        mode: "live",
+        source: "autowatch",
+        citations: [],
+        qr: null,
+      };
+    });
+
+    return response.set("Cache-Control", "no-store").json({ results });
   });
 
   router.post("/alert", requireApiKey, parseJson, async (request, response) => {
     const body = request.body;
-    if (!body || typeof body.requestId !== "string" || body.confirmed !== true ||
-        Object.keys(body).some(key => key !== "requestId" && key !== "confirmed")) {
+    if (
+      !body ||
+      typeof body.requestId !== "string" ||
+      body.confirmed !== true ||
+      Object.keys(body).some(key => key !== "requestId" && key !== "confirmed")
+    ) {
       return response.status(400).json({ detail: "Cần mã yêu cầu và xác nhận gửi." });
     }
     const requestId = body.requestId;
     const meta = getRequestMeta(requestId);
     if (!meta) return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
 
-    const result = await Promise.resolve().then(() => deps.sendAlertSms({
-      requestId, level: meta.level, scenarioName: meta.scenarioName, contentHash: meta.hash, manual: true,
-    })).catch(() => ({ triggered: false, status: "failed", recipients: 0 }));
-    void meta.checkLogged?.then(async ok => {
-      if (ok) await deps.logSms({ requestId, maskedPhone: "****", status: result.status });
-    }).catch(() => {});
+    const smsInput = {
+      requestId,
+      level: meta.level,
+      scenarioName: meta.scenarioName,
+      contentHash: meta.hash,
+      manual: true,
+      ...(runtimeRecipients ? { recipientsOverride: runtimeRecipients } : {}),
+    };
+    const result = await Promise.resolve()
+      .then(() => deps.sendAlertSms(smsInput))
+      .catch(() => ({ triggered: false, status: "failed", recipients: 0 }));
+    void meta.checkLogged
+      ?.then(async ok => {
+        if (ok) await deps.logSms({ requestId, maskedPhone: "****", status: result.status });
+      })
+      .catch(() => {});
     return response.set("Cache-Control", "no-store").json(result);
   });
 
@@ -114,7 +339,8 @@ export function createDeepAnalysisRouter(options = {}) {
     if (!getRequestMeta(requestId)) {
       return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
     }
-    const result = await Promise.resolve().then(() => deps.getAlertSmsStatus(requestId))
+    const result = await Promise.resolve()
+      .then(() => deps.getAlertSmsStatus(requestId))
       .catch(() => ({ status: "unknown" }));
     return response.set("Cache-Control", "no-store").json(result);
   });

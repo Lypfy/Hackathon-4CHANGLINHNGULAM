@@ -7,7 +7,9 @@
   "host_permissions": [
     "http://127.0.0.1:8000/*",
     "https://chat.zalo.me/*",
-    "https://chatgpt.com/*"
+    "https://chatgpt.com/*",
+    "https://*/*",
+    "http://*/*"
   ],
   "action": {
     "default_title": "Mở AntiScam"

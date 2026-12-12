@@ -79,11 +79,13 @@ export function createSmsService({ env = process.env, fetcher = fetch, now = Dat
       return { triggered: false, status: "no_device", recipients: 0 };
     }
 
+    const rawList = Array.isArray(input.recipientsOverride)
+      ? input.recipientsOverride
+      : (env.ALERT_RECIPIENTS ?? "").split(",");
     const recipients = [
       ...new Set(
-        (env.ALERT_RECIPIENTS ?? "")
-          .split(",")
-          .map(number => number.trim())
+        rawList
+          .map(number => String(number).trim())
           .filter(Boolean),
       ),
     ];

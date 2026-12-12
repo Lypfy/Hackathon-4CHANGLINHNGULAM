@@ -2,6 +2,7 @@ importScripts("api-config.js");
 
 const { baseUrl: API_BASE, apiKey: API_KEY, maxImageBytes: MAX_IMAGE_BYTES } = globalThis.antiScamApi;
 const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg"]);
+const MAX_DIMENSION = 1600;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel
@@ -36,13 +37,59 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
+async function normalizeImageBlob(blob, contentType) {
+  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") {
+    if (!ALLOWED_IMAGE_MIMES.has(contentType) || blob.size === 0 || blob.size > MAX_IMAGE_BYTES) {
+      return null;
+    }
+    const buf = await blob.arrayBuffer();
+    return `data:${contentType};base64,${arrayBufferToBase64(buf)}`;
+  }
+
+  const bmp = await createImageBitmap(blob);
+  try {
+    const maxSide = Math.max(bmp.width, bmp.height);
+    const scale = maxSide > MAX_DIMENSION ? MAX_DIMENSION / maxSide : 1;
+    const withinPixels = bmp.width * bmp.height <= 7_500_000;
+    if (
+      scale === 1 &&
+      withinPixels &&
+      ALLOWED_IMAGE_MIMES.has(contentType) &&
+      blob.size > 0 &&
+      blob.size <= MAX_IMAGE_BYTES
+    ) {
+      const buf = await blob.arrayBuffer();
+      return `data:${contentType};base64,${arrayBufferToBase64(buf)}`;
+    }
+
+    const width = Math.max(1, Math.round(bmp.width * scale));
+    const height = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(bmp, 0, 0, width, height);
+
+    const outMime = Math.max(width, height) <= 900 ? "image/png" : "image/jpeg";
+    const outBlob = await canvas.convertToBlob(
+      outMime === "image/jpeg" ? { type: outMime, quality: 0.9 } : { type: outMime },
+    );
+    if (outBlob.size === 0 || outBlob.size > MAX_IMAGE_BYTES) return null;
+    const outBuf = await outBlob.arrayBuffer();
+    return `data:${outMime};base64,${arrayBufferToBase64(outBuf)}`;
+  } finally {
+    bmp.close();
+  }
+}
+
 async function fetchImageAsDataUri(srcUrl) {
   if (!srcUrl || !/^https?:\/\//i.test(srcUrl)) {
     return { notice: "Hãy chụp màn hình rồi dán (Ctrl+V) vào ô kiểm tra" };
   }
   try {
     const response = await fetch(srcUrl, {
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(10000),
       credentials: "omit",
     });
     if (!response.ok) {
@@ -52,17 +99,12 @@ async function fetchImageAsDataUri(srcUrl) {
       .split(";")[0]
       .trim()
       .toLowerCase();
-    const buffer = await response.arrayBuffer();
-    if (
-      !ALLOWED_IMAGE_MIMES.has(contentType) ||
-      buffer.byteLength === 0 ||
-      buffer.byteLength > MAX_IMAGE_BYTES
-    ) {
+    const blob = await response.blob();
+    const dataUri = await normalizeImageBlob(blob, contentType);
+    if (!dataUri) {
       return { notice: "Hãy chụp màn hình rồi dán (Ctrl+V) vào ô kiểm tra" };
     }
-    return {
-      imageBase64: `data:${contentType};base64,${arrayBufferToBase64(buffer)}`,
-    };
+    return { imageBase64: dataUri };
   } catch {
     return { notice: "Hãy chụp màn hình rồi dán (Ctrl+V) vào ô kiểm tra" };
   }
@@ -86,7 +128,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-async function analyzeForAutowatch(text) {
+async function analyzeForAutowatch(payload) {
   const response = await fetch(`${API_BASE}/api/analyze`, {
     method: "POST",
     headers: {
@@ -95,7 +137,8 @@ async function analyzeForAutowatch(text) {
     },
     body: JSON.stringify({
       source: "autowatch",
-      text: text.slice(0, 5000),
+      ...(payload.text ? { text: String(payload.text).slice(0, 5000) } : {}),
+      ...(payload.imageBase64 ? { imageBase64: payload.imageBase64 } : {}),
     }),
     signal: AbortSignal.timeout(40000),
   });
@@ -106,7 +149,10 @@ async function analyzeForAutowatch(text) {
   return response.json();
 }
 
-async function saveAutowatchResult(result, { force = false, focus = false } = {}) {
+async function saveAutowatchResult(
+  result,
+  { force = false, focus = false, text = "", imageBase64 = "" } = {},
+) {
   if (result?.level !== "RED" && result?.level !== "YELLOW") return;
   if (!force && result.level === "YELLOW") {
     const { latestAutowatchResult: prev } = await chrome.storage.session.get(
@@ -119,6 +165,8 @@ async function saveAutowatchResult(result, { force = false, focus = false } = {}
       ...result,
       source: "autowatch",
       receivedAt: Date.now(),
+      ...(text ? { analyzedText: text } : {}),
+      ...(imageBase64 ? { analyzedImage: imageBase64 } : {}),
       ...(focus ? { focusExplanation: Date.now() } : {}),
     },
   });
@@ -131,10 +179,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     const task =
       message.isSingle && message.result
-        ? saveAutowatchResult(message.result, { force: true, focus: true })
+        ? saveAutowatchResult(message.result, {
+            force: true,
+            focus: true,
+            text: message.text || "",
+            imageBase64: message.imageBase64 || "",
+          })
         : chrome.storage.session.set({
             pendingCheck: {
               text: message.text || "",
+              ...(message.imageBase64 ? { imageBase64: message.imageBase64 } : {}),
               source: "autowatch",
               focusExplanation: true,
               createdAt: Date.now(),
@@ -143,6 +197,48 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     task.then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
     return true;
   }
+
+  if (message?.type === "AUTOWATCH_CHECK_IMAGE_MANUAL") {
+    if (sender.tab?.id !== undefined) {
+      chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {});
+    }
+    (async () => {
+      const payload = message.imageBase64
+        ? { imageBase64: message.imageBase64 }
+        : await fetchImageAsDataUri(message.srcUrl);
+      await chrome.storage.session.set({
+        pendingCheck: {
+          ...payload,
+          source: "autowatch",
+          focusExplanation: true,
+          createdAt: Date.now(),
+        },
+      });
+      sendResponse({ ok: Boolean(payload.imageBase64) });
+    })().catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === "AUTOWATCH_ANALYZE_IMAGE") {
+    (async () => {
+      const dataUri =
+        message.imageBase64 || (await fetchImageAsDataUri(message.srcUrl)).imageBase64;
+      if (!dataUri) {
+        sendResponse({ ok: false, error: "Unreadable image" });
+        return;
+      }
+      const result = await analyzeForAutowatch({ imageBase64: dataUri });
+      if (message.commit !== false) await saveAutowatchResult(result);
+      sendResponse({ ok: true, result });
+    })().catch((error) => {
+      sendResponse({
+        ok: false,
+        error: error instanceof Error ? error.message : "Image analyze failed",
+      });
+    });
+    return true;
+  }
+
   if (message?.type === "AUTOWATCH_RESET") {
     chrome.storage.session
       .remove("latestAutowatchResult")
@@ -150,12 +246,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
+
   if (message?.type === "AUTOWATCH_RESTORE" && message.result) {
     saveAutowatchResult(message.result)
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
+
+  if (message?.type === "AUTOWATCH_ANALYZE_BATCH" && Array.isArray(message.items)) {
+    fetch(`${API_BASE}/api/analyze-batch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Api-Key": API_KEY },
+      body: JSON.stringify({ items: message.items }),
+      signal: AbortSignal.timeout(40000),
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(async (data) => {
+        const results = Array.isArray(data?.results) ? data.results : [];
+        const top =
+          results.find((r) => r.level === "RED") ||
+          results.find((r) => r.level === "YELLOW");
+        if (top && message.commit !== false) await saveAutowatchResult(top);
+        sendResponse({ ok: true, results });
+      })
+      .catch((error) => {
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "Batch failed",
+        });
+      });
+    return true;
+  }
+
   if (
     message?.type !== "AUTOWATCH_ANALYZE" ||
     typeof message.text !== "string"
@@ -163,7 +286,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  analyzeForAutowatch(message.text)
+  analyzeForAutowatch({ text: message.text })
     .then(async (result) => {
       if (message.commit !== false) {
         await saveAutowatchResult(result);

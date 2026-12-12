@@ -167,3 +167,38 @@ export async function analyzeWithAi({ text = '', imageBase64, ocrText = '', qr =
 }
 
 export { analyzeWithAi as analyze };
+
+const batchItemSchema = object({
+  id: { type: Type.INTEGER },
+  level: { ...string, enum: levels },
+  confidence: { type: Type.NUMBER, minimum: 0, maximum: 1 },
+  scenarioId: { ...string, nullable: true },
+  redFlags: list(string),
+  advice: list(string),
+  summaryForElder: string,
+});
+const batchSchema = object({ results: list(batchItemSchema) });
+
+/**
+ * @param {{ items: Array<{ id: number, text: string }>, docs?: object[] }} input
+ */
+export async function analyzeBatchWithAi({ items, docs = [] }) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) throw new Error('Missing GEMINI_API_KEY.');
+  const scenarios = await listScenarios().catch(() => []);
+  const client = new GoogleGenAI({ apiKey });
+  const systemInstruction = `Bạn phân tích từng tin nhắn trong hội thoại Zalo bằng tiếng Việt và trả mảng results khớp đúng id từng tin.
+Đọc ngữ cảnh chung nhưng chấm level riêng cho từng tin: tin bình thường/xã giao dùng GREEN, đáng ngờ dùng YELLOW, lừa đảo/đòi OTP/CCCD/link giả dùng RED. Tuyệt đối không dùng cụm từ "an toàn".
+Danh mục kịch bản: ${JSON.stringify(scenarios)}`;
+
+  const response = await client.models.generateContent({
+    model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
+    contents: [{ role: 'user', parts: [
+      { text: dataBlock('MESSAGES', items) },
+      { text: dataBlock('KNOWLEDGE_DOCS', docs.map(({ id, scenarioId, title, content }) => ({ id, scenarioId, title, content }))) },
+    ] }],
+    config: { systemInstruction, responseMimeType: 'application/json', responseSchema: batchSchema, abortSignal: AbortSignal.timeout(15_000) },
+  });
+  const parsed = validateReport(JSON.parse(response.text), batchSchema);
+  return parsed.results;
+}

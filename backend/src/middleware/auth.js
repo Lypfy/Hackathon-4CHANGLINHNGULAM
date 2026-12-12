@@ -11,7 +11,10 @@ export function createExtensionAuth(config = {}) {
     const origin = request.get("Origin");
     response.vary("Origin");
     if (origin) {
-      if (origin !== allowedOrigin) {
+      const permitted = allowedOrigin
+        ? origin === allowedOrigin
+        : origin.startsWith("chrome-extension://");
+      if (!permitted) {
         return response.status(403).json({ detail: "Origin không được phép." });
       }
       response.set("Access-Control-Allow-Origin", origin);
