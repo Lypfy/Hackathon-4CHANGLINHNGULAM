@@ -1,0 +1,386 @@
+[
+  {
+    "id": "KB001",
+    "scenario_id": "SC001",
+    "title": "Đe dọa điều tra qua điện thoại",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/cong-an-phuong-lang-kip-thoi-ngan-chan-vu-lua-dao-gia-danh-cong-an-chiem-doat-200-trieu-dong-1779359250",
+    "content": "Cuộc gọi tự xưng Công an, Viện kiểm sát hoặc Tòa án, cáo buộc liên quan vụ án rồi yêu cầu chuyển tiền là dấu hiệu cần cảnh giác. Kẻ gian dùng nỗi sợ để thúc ép nạn nhân."
+  },
+  {
+    "id": "KB002",
+    "scenario_id": "SC001",
+    "title": "Bẫy tài khoản an toàn",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/cong-an-phuong-lang-kip-thoi-ngan-chan-vu-lua-dao-gia-danh-cong-an-chiem-doat-200-trieu-dong-1779359250",
+    "content": "Yêu cầu chuyển tiền vào tài khoản an toàn hoặc tài khoản phục vụ điều tra có thể là thủ đoạn chiếm đoạt. Không cung cấp OTP hay mật khẩu ngân hàng cho người gọi."
+  },
+  {
+    "id": "KB003",
+    "scenario_id": "SC001",
+    "title": "Xác minh trước khi chuyển tiền",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/cong-an-phuong-lang-kip-thoi-ngan-chan-vu-lua-dao-gia-danh-cong-an-chiem-doat-200-trieu-dong-1779359250",
+    "content": "Khi bị người tự xưng cán bộ đe dọa qua điện thoại, hãy bình tĩnh dừng giao dịch và liên hệ trực tiếp cơ quan Công an gần nhất để kiểm tra, thay vì làm theo chỉ dẫn chuyển tiền."
+  },
+  {
+    "id": "KB004",
+    "scenario_id": "SC002",
+    "title": "Mời cập nhật định danh qua link lạ",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-bao-thu-doan-lua-dao-cai-ung-dung-vneid-gia-mao-d22-t45880",
+    "content": "Người gọi tự xưng cán bộ xã, phường hoặc cảnh sát khu vực yêu cầu cập nhật thông tin rồi gửi link cài VNeID có thể đang phát tán ứng dụng giả. Biết thông tin cá nhân không chứng minh họ đáng tin."
+  },
+  {
+    "id": "KB005",
+    "scenario_id": "SC002",
+    "title": "Ứng dụng giả chiếm quyền thiết bị",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-bao-thu-doan-lua-dao-cai-ung-dung-vneid-gia-mao-d22-t45880",
+    "content": "Ứng dụng VNeID giả chứa mã độc có thể giúp kẻ gian điều khiển điện thoại, lấy OTP hoặc dữ liệu khuôn mặt để chiếm đoạt tiền. Không cài ứng dụng từ đường dẫn do người lạ gửi."
+  },
+  {
+    "id": "KB006",
+    "scenario_id": "SC002",
+    "title": "Xử lý khi đã cài ứng dụng giả",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-bao-thu-doan-lua-dao-cai-ung-dung-vneid-gia-mao-d22-t45880",
+    "content": "Nếu đã cài ứng dụng đáng ngờ, liên hệ ngay ngân hàng để khóa tài khoản và tắt nguồn điện thoại nghi nhiễm. Trình báo Công an; chỉ tìm VNeID chính thức trên CH Play hoặc App Store, kiểm tra nhà phát triển."
+  },
+  {
+    "id": "KB007",
+    "scenario_id": "SC003",
+    "title": "Trang ngân hàng có thể bị giả mạo",
+    "source": "Vietcombank",
+    "url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Danh-sach-nguyen-tac-GDAT/khcn---cam-nang-pc-lua-dao",
+    "content": "Website, fanpage hoặc SMS mang tên ngân hàng có thể bị kẻ gian giả mạo để dẫn người dùng tới biểu mẫu lấy thông tin. Hình thức giống thương hiệu thật chưa đủ để xác thực nguồn gửi."
+  },
+  {
+    "id": "KB008",
+    "scenario_id": "SC003",
+    "title": "SMS đăng nhập mạo danh Vietcombank",
+    "source": "Vietcombank",
+    "url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Danh-sach-nguyen-tac-GDAT/khcn---cam-nang-pc-lua-dao",
+    "content": "Vietcombank cho biết không gửi SMS chứa đường link đăng nhập ngân hàng số. Khi nhận SMS dạng này, không nhập thông tin qua link; tự truy cập kênh chính thức để kiểm tra."
+  },
+  {
+    "id": "KB009",
+    "scenario_id": "SC003",
+    "title": "Dùng kênh chính thức để xác minh",
+    "source": "Vietcombank",
+    "url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Danh-sach-nguyen-tac-GDAT/khcn---cam-nang-pc-lua-dao",
+    "content": "Chỉ truy cập website và fanpage được Vietcombank công bố chính thức. Nếu thấy dấu hiệu lừa đảo, liên hệ ngân hàng và cơ quan Công an; không chuyển tiền hoặc giao thông tin bảo mật cho người lạ."
+  },
+  {
+    "id": "KB010",
+    "scenario_id": "SC004",
+    "title": "Nhân viên hỗ trợ giả trong bình luận",
+    "source": "Vietcombank",
+    "url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Danh-sach-nguyen-tac-GDAT/new-khcn-mao-danh-nhan-vien-VCB",
+    "content": "Kẻ gian có thể dùng tài khoản mang tên nhân viên ngân hàng, trả lời bình luận trên trang thật rồi kéo khách hàng sang tin nhắn riêng để hỗ trợ sinh trắc học. Tài khoản bình luận chưa chắc thuộc ngân hàng."
+  },
+  {
+    "id": "KB011",
+    "scenario_id": "SC004",
+    "title": "Không gửi dữ liệu định danh cho người lạ",
+    "source": "Vietcombank",
+    "url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Danh-sach-nguyen-tac-GDAT/new-khcn-mao-danh-nhan-vien-VCB",
+    "content": "Lời đề nghị hỗ trợ sinh trắc học kèm yêu cầu gửi ảnh căn cước, khuôn mặt, thông tin ngân hàng hoặc cài ứng dụng qua link lạ có nguy cơ thu thập dữ liệu để chiếm đoạt tài sản."
+  },
+  {
+    "id": "KB012",
+    "scenario_id": "SC004",
+    "title": "Cập nhật sinh trắc học qua hướng dẫn chính thức",
+    "source": "Vietcombank",
+    "url": "https://www.vietcombank.com.vn/vi-VN/KHCN/Danh-sach-nguyen-tac-GDAT/new-khcn-mao-danh-nhan-vien-VCB",
+    "content": "Nếu gặp khó khăn khi cập nhật sinh trắc học tại Vietcombank, tra mục hỗ trợ trên VCB Digibank, website chính thức hoặc đến điểm giao dịch. Không giao mật khẩu, OTP cho người tự nhận hỗ trợ qua mạng."
+  },
+  {
+    "id": "KB013",
+    "scenario_id": "SC005",
+    "title": "Giọng nói quen không đủ xác minh",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/nang-cao-canh-giac-truoc-25-kich-ban-lua-dao-tren-khong-gian-mang-nam-2026-1788865614",
+    "content": "Kẻ gian có thể dùng AI, Deepfake hoặc DeepVoice để giả người thân, bạn bè hay lãnh đạo, nhờ vay tiền và chuyển khoản gấp. Giọng nói hoặc hình ảnh quen thuộc không đủ để tin yêu cầu giao dịch."
+  },
+  {
+    "id": "KB014",
+    "scenario_id": "SC005",
+    "title": "Thu thập giọng nói để giả mạo",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/nang-cao-canh-giac-truoc-25-kich-ban-lua-dao-tren-khong-gian-mang-nam-2026-1788865614",
+    "content": "Một số cuộc gọi có mục đích thu thập mẫu giọng nói phục vụ giả mạo về sau. Cần thận trọng khi người liên hệ yêu cầu tiền hoặc thông tin bảo mật dù âm thanh nghe giống người quen."
+  },
+  {
+    "id": "KB015",
+    "scenario_id": "SC005",
+    "title": "Xác minh người nhận trước giao dịch",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/nang-cao-canh-giac-truoc-25-kich-ban-lua-dao-tren-khong-gian-mang-nam-2026-1788865614",
+    "content": "Bộ Công an khuyến cáo không chuyển tiền khi chưa xác minh đúng người nhận, không đưa mật khẩu hoặc OTP cho người khác. Yêu cầu chuyển khoản khẩn cấp từ người có hình ảnh quen vẫn cần kiểm tra."
+  },
+  {
+    "id": "KB016",
+    "scenario_id": "SC006",
+    "title": "Việc làm thêm yêu cầu ứng tiền",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/tp-can-tho-canh-giac-voi-cac-chieu-tro-lua-dao-mua-tuu-truong-1785748998",
+    "content": "Tin tuyển cộng tác viên bán hàng, nhập dữ liệu hoặc xử lý đơn hàng với thu nhập hấp dẫn có thể là mồi nhử. Sau khi tạo lòng tin, kẻ gian yêu cầu chuyển tiền để làm nhiệm vụ rồi chiếm đoạt."
+  },
+  {
+    "id": "KB017",
+    "scenario_id": "SC006",
+    "title": "Phí tuyển dụng và đào tạo đáng ngờ",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/tp-can-tho-canh-giac-voi-cac-chieu-tro-lua-dao-mua-tuu-truong-1785748998",
+    "content": "Cảnh giác khi người tuyển việc qua mạng đòi đặt cọc, phí hồ sơ hoặc phí đào tạo trước khi làm. Công an khuyến cáo không tham gia công việc yêu cầu chuyển tiền để nhận hoa hồng."
+  },
+  {
+    "id": "KB018",
+    "scenario_id": "SC006",
+    "title": "Lưu chứng cứ khi nghi tuyển dụng giả",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/tp-can-tho-canh-giac-voi-cac-chieu-tro-lua-dao-mua-tuu-truong-1785748998",
+    "content": "Nếu nghi bị lừa qua việc làm thêm, dừng chuyển tiền, lưu tin nhắn, tài khoản nhận tiền và đường dẫn. Liên hệ ngân hàng để đề nghị hỗ trợ ngăn chặn giao dịch nếu có thể và trình báo Công an."
+  },
+  {
+    "id": "KB019",
+    "scenario_id": "SC007",
+    "title": "Giả nhân viên ngân hàng cho vay dễ",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/phu-tho-cong-an-xa-lac-son-kip-thoi-ngan-chan-vu-lua-dao-gia-danh-nhan-vien-ngan-hang-1793435269",
+    "content": "Người quen qua mạng tự nhận làm ngân hàng, hứa vay nhanh, lãi ưu đãi và không cần thế chấp có thể là kẻ giả danh. Cần xác minh lời mời qua kênh chính thức của ngân hàng."
+  },
+  {
+    "id": "KB020",
+    "scenario_id": "SC007",
+    "title": "Phí sửa hồ sơ để giải ngân",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/phu-tho-cong-an-xa-lac-son-kip-thoi-ngan-chan-vu-lua-dao-gia-danh-nhan-vien-ngan-hang-1793435269",
+    "content": "Yêu cầu chuyển trước tiền sửa thông tin, phí hồ sơ, bảo hiểm hoặc phí giải ngân cho người không rõ lai lịch là dấu hiệu cảnh báo. Không nộp thêm tiền chỉ vì đã được hứa khoản vay."
+  },
+  {
+    "id": "KB021",
+    "scenario_id": "SC007",
+    "title": "Dừng giao dịch vay đáng ngờ",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/phu-tho-cong-an-xa-lac-son-kip-thoi-ngan-chan-vu-lua-dao-gia-danh-nhan-vien-ngan-hang-1793435269",
+    "content": "Nếu thấy dấu hiệu giả nhân viên ngân hàng cho vay, dừng giao dịch và báo Công an. Không cung cấp thông tin cá nhân, tài khoản, mật khẩu hoặc OTP; chủ động kiểm chứng với ngân hàng được nhắc tên."
+  },
+  {
+    "id": "KB022",
+    "scenario_id": "SC008",
+    "title": "Lợi nhuận trong nhóm chat có thể là giả",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-bao-thu-doan-lua-dao-thong-qua-cac-hoi-nhom-nhom-chat-dau-tu-chung-khoan-d2-t38878",
+    "content": "Nhóm đầu tư kín có thể dùng tài khoản ảo khoe lãi và ứng dụng hiển thị giao dịch giả để dụ nạp thêm tiền. Giấy tờ mang tên quỹ đầu tư và tài khoản công ty chưa đủ chứng minh uy tín."
+  },
+  {
+    "id": "KB023",
+    "scenario_id": "SC008",
+    "title": "Đòi nộp thuế hoặc phí mới được rút",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-bao-thu-doan-lua-dao-thong-qua-cac-hoi-nhom-nhom-chat-dau-tu-chung-khoan-d2-t38878",
+    "content": "Khi rút tiền, nền tảng giả có thể báo lỗi, thiếu hạn mức hoặc sai nội dung chuyển khoản, rồi buộc nộp thêm thuế và phí. Không tiếp tục chuyển tiền chỉ vì sợ mất khoản vốn đã nạp."
+  },
+  {
+    "id": "KB024",
+    "scenario_id": "SC008",
+    "title": "Kiểm tra đơn vị đầu tư qua nguồn chính thống",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-bao-thu-doan-lua-dao-thong-qua-cac-hoi-nhom-nhom-chat-dau-tu-chung-khoan-d2-t38878",
+    "content": "Trước khi đầu tư, tìm hiểu đơn vị chủ quản và đối chiếu thông tin với Ủy ban Chứng khoán Nhà nước, nguồn tài chính chính thống. Không cài app từ nhóm lạ; báo Công an nếu nghi bị chiếm đoạt."
+  },
+  {
+    "id": "KB025",
+    "scenario_id": "SC009",
+    "title": "Làm quen tình cảm rồi hứa gửi quà",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/suyt-mat-5-000-usd-tu-mon-qua-tinh-cam-qua-mang-1776843714",
+    "content": "Kẻ gian có thể giả người nước ngoài, thường xuyên nhắn tin tình cảm rồi hứa gửi trang sức, hàng hiệu hoặc ngoại tệ. Mối quan hệ được xây dựng trên mạng có thể nhằm thao túng người nhận."
+  },
+  {
+    "id": "KB026",
+    "scenario_id": "SC009",
+    "title": "Ảnh quà và phí vận chuyển giả",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/suyt-mat-5-000-usd-tu-mon-qua-tinh-cam-qua-mang-1776843714",
+    "content": "Hình ảnh quà giá trị lớn không chứng minh bưu kiện có thật. Trong vụ việc được Bộ Công an đăng tải, người giả danh đã dùng lời hứa quà và ngoại tệ để đòi tiền phí vận chuyển trước."
+  },
+  {
+    "id": "KB027",
+    "scenario_id": "SC009",
+    "title": "Không chuyển phí khi chưa xác minh quà tặng",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/suyt-mat-5-000-usd-tu-mon-qua-tinh-cam-qua-mang-1776843714",
+    "content": "Cảnh giác khi người quen qua mạng hứa gửi quà hoặc tiền từ nước ngoài nhưng yêu cầu nộp phí nhận hàng. Dừng chuyển tiền khi chưa xác minh rõ; tình cảm và lời thúc giục không thay thế việc kiểm tra."
+  },
+  {
+    "id": "KB028",
+    "scenario_id": "SC010",
+    "title": "Thanh toán đơn hàng bị gán gói hội viên",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/cong-an-tinh-lang-son-khoi-to-7-doi-tuong-trong-duong-day-gia-danh-shipper-lua-dao-qua-don-hang-truc-tuyen-1788867848",
+    "content": "Người giả shipper có thể nói việc trả tiền hàng khiến khách vô tình đăng ký gói dịch vụ có phí hàng tháng. Đây là lời đe dọa nhằm khiến nạn nhân lo sợ và tìm cách hủy."
+  },
+  {
+    "id": "KB029",
+    "scenario_id": "SC010",
+    "title": "Nhiều người phối hợp giả đơn vị giao hàng",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/cong-an-tinh-lang-son-khoi-to-7-doi-tuong-trong-duong-day-gia-danh-shipper-lua-dao-qua-don-hang-truc-tuyen-1788867848",
+    "content": "Kẻ gian có thể chuyển nạn nhân qua người tự xưng nhân viên kho rồi tổng công ty, dùng tài khoản mạng xã hội giả để hướng dẫn chuyển tiền. Nhiều người cùng xác nhận không chứng minh câu chuyện là thật."
+  },
+  {
+    "id": "KB030",
+    "scenario_id": "SC010",
+    "title": "Xác minh trực tiếp với đơn vị giao hàng",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/cong-an-tinh-lang-son-khoi-to-7-doi-tuong-trong-duong-day-gia-danh-shipper-lua-dao-qua-don-hang-truc-tuyen-1788867848",
+    "content": "Khi cuộc gọi giao hàng yêu cầu chuyển tiền bất thường, không cung cấp tài khoản hay OTP. Chủ động xác minh với đơn vị vận chuyển và báo Công an nếu nghi giả danh; không làm theo hướng dẫn hủy gói của người gọi."
+  },
+  {
+    "id": "KB031",
+    "scenario_id": "SC011",
+    "title": "Biết đúng đơn hàng vẫn có thể giả mạo",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/xuat-hien-thu-doan-lua-dao-moi-khi-mua-hang-online-1790562304",
+    "content": "Người gọi có thể biết tên sản phẩm, người mua và thời điểm nhận hàng rồi báo hàng lỗi hoặc cần thu hồi gấp. Thông tin đơn hàng chính xác không đủ chứng minh họ là nhân viên sàn hay vận chuyển."
+  },
+  {
+    "id": "KB032",
+    "scenario_id": "SC011",
+    "title": "Link và QR nhận hoàn tiền đáng ngờ",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/xuat-hien-thu-doan-lua-dao-moi-khi-mua-hang-online-1790562304",
+    "content": "Kẻ giả chăm sóc khách hàng có thể kéo người mua sang Zalo, Telegram hoặc Facebook, gửi link hay QR để xác minh hoàn tiền. Các bước tiếp theo có thể lấy thông tin ngân hàng, OTP hoặc quyền truy cập thiết bị."
+  },
+  {
+    "id": "KB033",
+    "scenario_id": "SC011",
+    "title": "Hoàn trả hàng qua ứng dụng chính thức",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/xuat-hien-thu-doan-lua-dao-moi-khi-mua-hang-online-1790562304",
+    "content": "Kiểm tra yêu cầu thu hồi trên ứng dụng mua sắm hoặc kênh chăm sóc chính thức. Không chuyển tiền để nhận hoàn tiền, không cài app theo người gọi. Nếu đã giao dịch đáng ngờ, liên hệ ngân hàng và giữ chứng cứ."
+  },
+  {
+    "id": "KB034",
+    "scenario_id": "SC012",
+    "title": "Quảng cáo thu hồi tiền nhắm vào nạn nhân",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-giac-voi-thu-doan-ho-tro-lay-lai-tien-bi-lua-dao-1758700973",
+    "content": "Người đã mất tiền có thể tiếp tục bị tài khoản mạng xã hội giả tiếp cận, hứa hỗ trợ lấy lại tiền. Nhu cầu thu hồi khoản mất là điểm yếu mà kẻ gian lợi dụng để yêu cầu chuyển khoản."
+  },
+  {
+    "id": "KB035",
+    "scenario_id": "SC012",
+    "title": "Nộp thêm phí vì sai cú pháp hoặc xác minh",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-giac-voi-thu-doan-ho-tro-lay-lai-tien-bi-lua-dao-1758700973",
+    "content": "Sau khoản trả đầu, người hứa thu hồi có thể viện lý do sai cú pháp, xác minh hệ thống hoặc hoàn thiện hồ sơ để đòi thêm tiền. Chuyển tiếp tiền không bảo đảm nhận lại khoản đã mất."
+  },
+  {
+    "id": "KB036",
+    "scenario_id": "SC012",
+    "title": "Trình báo trực tiếp thay vì trả phí thu hồi",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-giac-voi-thu-doan-ho-tro-lay-lai-tien-bi-lua-dao-1758700973",
+    "content": "Không chuyển tiền cho tài khoản quảng cáo hỗ trợ lấy lại tiền bị treo hoặc thu hồi tiền lừa đảo. Khi bị chiếm đoạt, trực tiếp đến cơ quan Công an gần nhất để được hướng dẫn và tránh bị lừa lần nữa."
+  },
+  {
+    "id": "KB037",
+    "scenario_id": "SC013",
+    "title": "Chuyển tiền mồi rồi thúc ép hoàn trả",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-giac-thu-doan-lua-dao-va-quy-trinh-xu-ly-an-toan-khi-chuyen-nham-tien-qua-tai-khoan-1770361075",
+    "content": "Kẻ gian có thể chuyển khoản nhỏ rồi giả người chuyển nhầm hoặc bên thu hồi nợ, ép trả sang tài khoản khác. Không tự chuyển theo người gọi; thông báo ngân hàng để xác minh và hướng dẫn hoàn trả."
+  },
+  {
+    "id": "KB038",
+    "scenario_id": "SC013",
+    "title": "Không sử dụng khoản tiền nhận nhầm",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-giac-thu-doan-lua-dao-va-quy-trinh-xu-ly-an-toan-khi-chuyen-nham-tien-qua-tai-khoan-1770361075",
+    "content": "Nếu nhận tiền không rõ nguồn gốc, không rút hoặc chuyển đi để sử dụng. Báo ngân hàng, phối hợp hoàn trả qua quy trình chính thức hoặc có cơ quan chức năng chứng kiến; không giao OTP cho người đòi tiền."
+  },
+  {
+    "id": "KB039",
+    "scenario_id": "SC013",
+    "title": "Tra soát khi chính mình chuyển nhầm",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-giac-thu-doan-lua-dao-va-quy-trinh-xu-ly-an-toan-khi-chuyen-nham-tien-qua-tai-khoan-1770361075",
+    "content": "Khi chuyển nhầm, lưu mã giao dịch và ảnh chứng từ rồi báo ngân hàng yêu cầu tra soát. Không trả phí cho người lạ hứa lấy lại tiền, không làm theo link hay QR xác minh do họ gửi."
+  },
+  {
+    "id": "KB040",
+    "scenario_id": "SC014",
+    "title": "Nộp phạt gấp qua link trong SMS",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-bao-thu-doan-gia-danh-co-quan-cong-an-gui-tin-nhan-phat-nguoi-kem-duong-link-gia-mao-de-lua-dao-chiem-doat-tai-san-1788945012",
+    "content": "SMS báo phạt nguội kèm link lạ, hứa giảm tiền nếu nộp sớm hoặc dọa tăng phạt trong thời hạn ngắn có thể nhằm gây hoảng sợ. Không để thời hạn do người gửi đưa ra ép mình giao dịch."
+  },
+  {
+    "id": "KB041",
+    "scenario_id": "SC014",
+    "title": "Trang phạt nguội lấy thông tin ngân hàng",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-bao-thu-doan-gia-danh-co-quan-cong-an-gui-tin-nhan-phat-nguoi-kem-duong-link-gia-mao-de-lua-dao-chiem-doat-tai-san-1788945012",
+    "content": "Website giả có thể sao chép giao diện cổng dịch vụ công và đòi tài khoản ngân hàng, thông tin thẻ, mật khẩu hoặc OTP. Không nhập dữ liệu bảo mật hay chuyển tiền qua đường link không xác định."
+  },
+  {
+    "id": "KB042",
+    "scenario_id": "SC014",
+    "title": "Tra cứu phạt nguội qua kênh chính thức",
+    "source": "Bộ Công an",
+    "url": "https://bocongan.gov.vn/bai-viet/canh-bao-thu-doan-gia-danh-co-quan-cong-an-gui-tin-nhan-phat-nguoi-kem-duong-link-gia-mao-de-lua-dao-chiem-doat-tai-san-1788945012",
+    "content": "Tự tra cứu vi phạm bằng VNeID, VNeTraffic hoặc trang chính thức của cơ quan chức năng. Nếu đã nhập thông tin hoặc chuyển tiền qua link giả, khẩn trương liên hệ ngân hàng để khóa tài khoản và báo Công an."
+  },
+  {
+    "id": "KB043",
+    "scenario_id": "SC015",
+    "title": "Ép giữ bí mật và rời chỗ ở",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-giac-thu-doan-bat-coc-online-gia-danh-cong-an-co-lap-sinh-vien-de-chiem-doat-tien-1791168262",
+    "content": "Người giả Công an có thể cáo buộc liên quan vụ án, bắt duy trì cuộc gọi và đến nơi vắng hoặc khách sạn. Yêu cầu cắt liên lạc người thân là cách cô lập, ngăn người khác giúp nạn nhân."
+  },
+  {
+    "id": "KB044",
+    "scenario_id": "SC015",
+    "title": "Không tự cô lập để chứng minh vô tội",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-giac-thu-doan-bat-coc-online-gia-danh-cong-an-co-lap-sinh-vien-de-chiem-doat-tien-1791168262",
+    "content": "Không chuyển tiền chứng minh vô tội, không gửi hình ảnh nhạy cảm hoặc vay tiền theo lời đe dọa. Ngắt cuộc gọi, thông báo người tin cậy và liên hệ trực tiếp cơ quan Công an để kiểm tra."
+  },
+  {
+    "id": "KB045",
+    "scenario_id": "SC015",
+    "title": "Gia đình nhận yêu cầu tiền chuộc online",
+    "source": "Bộ Công an",
+    "url": "https://www.bocongan.gov.vn/bai-viet/canh-giac-thu-doan-bat-coc-online-gia-danh-cong-an-co-lap-sinh-vien-de-chiem-doat-tien-1791168262",
+    "content": "Khi nhận thông báo người thân bị bắt cóc, không vội chuyển tiền. Xác minh qua nhà trường, bạn bè, người ở cùng và báo Công an ngay; lưu thông tin liên lạc, chứng từ cùng địa điểm cuối biết của người thân."
+  },
+  {
+    "id": "KB046",
+    "scenario_id": "SC011",
+    "title": "Biên lai chuyển khoản giả để lấy hàng",
+    "source": "Công an tỉnh Khánh Hòa",
+    "url": "https://congan.khanhhoa.gov.vn/vi/canh-giac-chieu-tro-su-dung-hoa-don-gia-nham-lua-dao-chiem-doat-tai-san",
+    "content": "Người mua có thể đưa ảnh giao dịch được chỉnh sửa, chứa logo ngân hàng, mã chuyển tiền và giờ thanh toán để lấy hàng mà chưa trả tiền. Ảnh báo thành công không chứng minh tiền đã đến tài khoản người bán."
+  },
+  {
+    "id": "KB047",
+    "scenario_id": "SC011",
+    "title": "Vin cớ nghẽn mạng khi tiền chưa về",
+    "source": "Công an tỉnh Khánh Hòa",
+    "url": "https://congan.khanhhoa.gov.vn/vi/canh-giac-chieu-tro-su-dung-hoa-don-gia-nham-lua-dao-chiem-doat-tai-san",
+    "content": "Kẻ dùng bill giả có thể nói ngân hàng xử lý chậm hoặc nghẽn mạng để người bán tin đã thanh toán và giao hàng. Cảnh giác khi chỉ thấy ảnh chuyển khoản mà chưa kiểm tra được tiền nhận thực tế."
+  },
+  {
+    "id": "KB048",
+    "scenario_id": "SC011",
+    "title": "Xác nhận tiền thực nhận trước khi giao hàng",
+    "source": "Công an tỉnh Khánh Hòa",
+    "url": "https://congan.khanhhoa.gov.vn/vi/canh-giac-chieu-tro-su-dung-hoa-don-gia-nham-lua-dao-chiem-doat-tai-san",
+    "content": "Kiểm tra tiền đã vào tài khoản bằng ứng dụng hoặc thông báo của ngân hàng trước khi giao hàng. Không dựa riêng vào biên nhận khách đưa; không gửi mật khẩu hay OTP cho người tự xưng hỗ trợ xác minh thanh toán."
+  }
+]

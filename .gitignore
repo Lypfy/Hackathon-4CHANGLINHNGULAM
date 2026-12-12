@@ -5,6 +5,7 @@
 
 # WXT and Node.js
 node_modules/
+/backend/.cache/
 .wxt/
 .output/
 *.tsbuildinfo

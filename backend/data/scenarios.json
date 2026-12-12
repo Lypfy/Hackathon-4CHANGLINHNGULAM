@@ -1,0 +1,77 @@
+[
+  {
+    "id": "SC001",
+    "name": "Giả danh Công an yêu cầu chuyển tiền",
+    "description": "Đe dọa liên quan vụ án và yêu cầu chuyển tiền vào tài khoản được gọi là an toàn."
+  },
+  {
+    "id": "SC002",
+    "name": "Cài VNeID hoặc dịch vụ công giả",
+    "description": "Mạo danh cán bộ để dụ cài ứng dụng chứa mã độc, lấy OTP hoặc dữ liệu sinh trắc học."
+  },
+  {
+    "id": "SC003",
+    "name": "Website, fanpage và SMS ngân hàng giả",
+    "description": "Dẫn đến trang đăng nhập ngân hàng giả để thu thập thông tin bảo mật."
+  },
+  {
+    "id": "SC004",
+    "name": "Giả hỗ trợ cập nhật sinh trắc học",
+    "description": "Giả nhân viên ngân hàng để lấy ảnh căn cước, khuôn mặt hoặc dụ cài ứng dụng lạ."
+  },
+  {
+    "id": "SC005",
+    "name": "Giả người thân bằng AI hoặc Deepfake",
+    "description": "Dùng hình ảnh, video hoặc giọng nói giả để yêu cầu chuyển khoản khẩn cấp."
+  },
+  {
+    "id": "SC006",
+    "name": "Tuyển cộng tác viên phải nạp tiền",
+    "description": "Quảng cáo việc làm hấp dẫn rồi yêu cầu đóng phí hoặc chuyển tiền làm nhiệm vụ."
+  },
+  {
+    "id": "SC007",
+    "name": "Vay online phải đóng phí trước",
+    "description": "Mời vay ưu đãi nhưng yêu cầu phí sửa hồ sơ, xác minh hoặc giải ngân cho người lạ."
+  },
+  {
+    "id": "SC008",
+    "name": "Nhóm đầu tư và ứng dụng chứng khoán giả",
+    "description": "Dụ nạp vốn bằng lợi nhuận ảo, rồi đòi thuế hoặc phí khi rút tiền."
+  },
+  {
+    "id": "SC009",
+    "name": "Tình cảm online và quà từ nước ngoài",
+    "description": "Tạo quan hệ tình cảm, hứa quà hoặc ngoại tệ rồi yêu cầu trả phí nhận hàng."
+  },
+  {
+    "id": "SC010",
+    "name": "Giả shipper và phí hủy gói dịch vụ",
+    "description": "Dọa thanh toán đơn hàng đã kích hoạt gói hội viên để ép chuyển tiền hủy."
+  },
+  {
+    "id": "SC011",
+    "name": "Lừa đảo mua bán, biên lai giả và hoàn tiền",
+    "description": "Dùng biên lai giả để lấy hàng hoặc giả thu hồi, hoàn tiền để dụ truy cập link và QR lạ."
+  },
+  {
+    "id": "SC012",
+    "name": "Dịch vụ lấy lại tiền bị lừa",
+    "description": "Lợi dụng nạn nhân đã mất tiền, quảng cáo thu hồi rồi yêu cầu trả thêm phí."
+  },
+  {
+    "id": "SC013",
+    "name": "Chuyển tiền mồi và đòi hoàn vào tài khoản khác",
+    "description": "Lấy cớ chuyển nhầm hoặc hỗ trợ tra soát để ép chuyển tiền, lấy OTP."
+  },
+  {
+    "id": "SC014",
+    "name": "Tin nhắn phạt nguội giả",
+    "description": "Giả Cảnh sát giao thông, tạo thời hạn nộp phạt và dẫn tới trang lấy thông tin ngân hàng."
+  },
+  {
+    "id": "SC015",
+    "name": "Bắt cóc online và ép tự cô lập",
+    "description": "Giả Công an để đe dọa, cắt liên lạc gia đình và ép chuyển tiền hoặc dựng chuyện đòi chuộc."
+  }
+]
