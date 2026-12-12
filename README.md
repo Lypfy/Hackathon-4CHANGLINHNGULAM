@@ -10,7 +10,7 @@ Dự án Nhánh 2 – Anti-Scam. Tiện ích Chrome giúp cha mẹ kiểm tra n�
 | [Kho tri thức](backend/db/schema.sql) | SQL Server 2025, `VECTOR(768)`, truy xuất cosine | Đã có schema. Chưa có dữ liệu, script nhập hoặc API truy xuất. |
 | SMS | TextBee REST API, Android và SIM | Có cấu hình mẫu. Phần gửi và theo dõi trạng thái chưa kết nối. Người dùng phải xác nhận gửi. |
 
-[Kiến trúc và thứ tự triển khai](docs/architecture.md) là tài liệu chung cho bản thi.
+[Kiến trúc](docs/architecture.md) ghi thứ tự triển khai. Xem [cây thư mục](docs/project-layout.md) để biết vị trí code hiện tại và các module dự kiến.
 
 ## Chạy thử luồng Quét nhanh trên Windows
 
@@ -36,3 +36,10 @@ npm.cmd run build
 Mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** rồi trỏ tới `extension/.output/chrome-mv3/`. Bôi đen một đoạn văn trên trang web và bấm **Quét nhanh**. Chạy `npm.cmd run typecheck` để kiểm tra TypeScript.
 
 Khi triển khai các tích hợp, dùng [mẫu cấu hình backend](backend/.env.example) để tạo file `backend/.env` trên máy. Giữ API key, mật khẩu và số điện thoại thật ngoài Git.
+
+Chạy kiểm thử từ thư mục `backend/`:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```

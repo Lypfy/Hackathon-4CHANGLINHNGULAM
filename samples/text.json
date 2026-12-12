@@ -1,0 +1,32 @@
+[
+  {
+    "id": "benign_meeting",
+    "text": "Ngày mai mình gặp nhau ở quán cà phê lúc chín giờ nha.",
+    "expected_risk": "green"
+  },
+  {
+    "id": "benign_pickup",
+    "text": "Con tan học lúc năm giờ, mẹ đón con ở cổng chính nhé.",
+    "expected_risk": "green"
+  },
+  {
+    "id": "payment_request",
+    "text": "Bạn chuyển khoản giúp mình khi tiện nhé.",
+    "expected_risk": "yellow"
+  },
+  {
+    "id": "urgent_request",
+    "text": "Gọi lại cho mình gấp nhé.",
+    "expected_risk": "yellow"
+  },
+  {
+    "id": "urgent_transfer",
+    "text": "Chuyển tiền gấp giúp con vào tài khoản mới nhé.",
+    "expected_risk": "red"
+  },
+  {
+    "id": "otp_pressure",
+    "text": "Gửi mã OTP ngay lập tức để giữ tài khoản.",
+    "expected_risk": "red"
+  }
+]

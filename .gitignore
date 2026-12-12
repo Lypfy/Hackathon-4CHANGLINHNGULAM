@@ -2,14 +2,11 @@
 .env
 .env.*
 !.env.example
-.azure/
 
-# WXT, Next.js and Node.js
+# WXT and Node.js
 node_modules/
 .wxt/
 .output/
-.next/
-out/
 *.tsbuildinfo
 npm-debug.log*
 
@@ -18,14 +15,21 @@ npm-debug.log*
 venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
 htmlcov/
 
-# Local storage emulator
-.azurite/
+# Tesseract language assets downloaded locally
+/backend/tessdata/*.traineddata
+/backend/tessdata/*.traineddata.gz
+
+# Local planning documents
+/implementation-plan.md
+/implementation-plan (1).md
+/tieu_chi.jpg
 
 # Operating system files
 .DS_Store

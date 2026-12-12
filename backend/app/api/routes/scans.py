@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 
-from ..schemas import ScanRequest, ScanResult
-from ..services.detection.rules import assess
+from ...schemas import ScanRequest, ScanResult
+from ...services.detection.rules import assess
 
 router = APIRouter(prefix="/api/v1")
 

@@ -17,7 +17,7 @@ Chrome Extension MV3 / WXT
 | --- | --- |
 | `extension/entrypoints/popup/` | Popup React đang dùng cho Quét nhanh. Thêm Side Panel bằng entrypoint WXT riêng khi triển khai. |
 | `extension/features/scanning/` | Đọc phần văn bản được chọn và gọi API, dùng chung khi mở rộng giao diện. Tách tính năng theo dõi sang `features/autowatch/` khi triển khai. |
-| `backend/app/api/` | Hợp đồng HTTP của FastAPI. Giữ `POST /api/v1/scans` cho luồng hiện tại. |
+| `backend/app/api/routes/` | Router của FastAPI. Giữ `POST /api/v1/scans` và `GET /health`. |
 | `backend/app/services/detection/` | Bộ luật hiện tại. Thêm kiểm tra URL, OCR và QR vào các module cùng nhóm này khi triển khai. |
 | `backend/db/` và `backend/data/` | Schema SQL Server 2025 và dữ liệu nguồn có nhãn. Khi nối RAG, thêm bộ truy xuất vào `backend/app/services/knowledge/`. |
 | `backend/.env.example` | Mẫu cấu hình Gemini, SQL Server và TextBee. Khi tích hợp SMS, đặt client và logic gửi trong `backend/app/services/alerts/`. |
