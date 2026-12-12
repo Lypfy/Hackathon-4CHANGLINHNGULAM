@@ -825,7 +825,7 @@
     inspectMessageImages(node);
 
     const text = extractMessageText(node);
-    const entry = window.linkContext?.capture(node,currentChatKey,text);
+    const entry = window.linkContext?.capture(node,text);
     if (entry?.urls.length || observedTextNodes.has(node)) return;
     observedTextNodes.add(node);
     if (isMessageDismissed(node)) return;
@@ -868,7 +868,7 @@
   let stopNavigation;
   function startNavigation() {
     if (!stopNavigation && autowatchEnabled) {
-      stopNavigation = window.linkNavigation?.start(node=>window.linkContext.capture(node,currentChatKey,extractMessageText(node)));
+      stopNavigation = window.linkNavigation?.start(node=>window.linkContext.capture(node,extractMessageText(node)));
     }
   }
 
@@ -899,6 +899,8 @@
   }
 
   function getChatKey() {
+    const id = document.querySelector(SELECTORS.chatContainer)?.dataset?.chatId;
+    if (id) return id;
     const titleEl = document.querySelector(HEADER_TITLE_SELECTOR);
     return titleEl?.textContent?.trim() || null;
   }
@@ -953,7 +955,7 @@
           const target = mutation.target?.parentElement && (mutation.target instanceof Element ? mutation.target : mutation.target.parentElement);
           const parent = target?.closest(SELECTORS.messageItem);
           if (parent && !target.closest(".antiscam-link,.antiscam-link-summary")) {
-            window.linkContext?.capture(parent,currentChatKey,extractMessageText(parent));
+            window.linkContext?.capture(parent,extractMessageText(parent));
           }
         }
         if (mutation.type === "attributes" && mutation.target instanceof HTMLImageElement) {
@@ -1024,7 +1026,8 @@
       subtree: true,
       attributes: true,
       characterData: true,
-      attributeFilter: ["src", "srcset", "sizes", "href", "data-url", "data-href", "data-sender-id", "data-message-id"],
+      attributeFilter: ["src", "srcset", "sizes", "href", "data-url", "data-href", "data-sender-id",
+        "data-message-id", "data-chat-id", "data-uid", "data-msg-id"],
     });
   }
 

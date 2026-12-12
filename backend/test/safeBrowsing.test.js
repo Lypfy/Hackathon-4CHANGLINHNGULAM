@@ -29,4 +29,11 @@ test("compare full hashes, cache misses, hide URL and handle failure", async t =
   assert.equal(await checkGoogle(url,signal), "hit");
   fetch.mock.mockImplementation(() => { throw Error("timeout"); });
   assert.equal(await checkGoogle("https://three.example/",signal), "error");
+  const now = Date.now();
+  t.mock.method(Date, "now", ()=>now+31000);
+  assert.equal(await checkGoogle(url,signal), "error");
+  fetch.mock.mockImplementation(()=>Response.json({cacheDuration:"1s",fullHashes:[
+    {fullHash:urlHashes(url)[0].toString("base64"),fullHashDetails:[{}]}
+  ]}));
+  assert.equal(await checkGoogle(url,signal), "error");
 });

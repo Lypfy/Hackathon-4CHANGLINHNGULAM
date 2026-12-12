@@ -5,6 +5,7 @@
   };
   const colors = {RED:"#af2020", YELLOW:"#855000", UNKNOWN:"#475569", PENDING:"#1759a4"};
   const reasons = {
+    AMBIGUOUS_REQUEST:"Tin nhắn yêu cầu thông tin nhạy cảm nhưng chưa rõ đường link nào liên quan.",
     GOOGLE_HIT:"Google Safe Browsing ghi nhận nguy cơ ở địa chỉ này.",
     URL_BLACKLIST:"Địa chỉ thuộc danh sách cảnh báo.",
     OTP_REQUEST:"Có yêu cầu cung cấp mã OTP.",
@@ -111,8 +112,9 @@
     const cancel = button("Hủy thao tác",actions.cancel);
     if (view.level !== "PENDING") {
       button("Nhờ người thân xác minh",actions.family);
-      const next = button("Tiếp tục truy cập",actions.proceed);
-      if (view.waitMs) {
+      if (!actions.proceed) dialog.append(element("p","Hãy yêu cầu người gửi cung cấp đường link đầy đủ."));
+      const next = actions.proceed && button("Tiếp tục truy cập",actions.proceed);
+      if (next && view.waitMs) {
         const until = performance.now() + view.waitMs;
         function tick() {
           const seconds = Math.ceil((until - performance.now()) / 1000);

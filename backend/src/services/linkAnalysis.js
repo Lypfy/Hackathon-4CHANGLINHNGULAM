@@ -14,10 +14,11 @@ export function validLinkInput(input) {
 
 function mask(text, urls) {
   return text.replace(/(?:https?:\/\/|www\.)[^\s<>]+/gi, value => {
-    const index = urls.indexOf(URL.parse(value)?.href);
-    return index < 0 ? "[URL khác]" : "[URL:" + index + "]";
+    const clean = value.replace(/[),.!?;]+$/,"");
+    const index = urls.indexOf(URL.parse(clean)?.href);
+    return (index < 0 ? "[URL khác]" : "[URL:" + index + "]") + value.slice(clean.length);
   }).replace(/(?:\d[ .-]?){4,}/g, "[số]")
-    .replace(/((?:mật khẩu|mat khau|password|otp)\s*(?:là|[:=])\s*)\S+/giu, "$1[ẩn]");
+    .replace(/((?:mật khẩu|mat khau|password|otp)(?:\s*(?:là|[:=])\s*|\s+))(?!\[URL)[^\s,;]+/giu, "$1[ẩn]");
 }
 
 function requestSignal(clause) {
@@ -62,11 +63,15 @@ export async function analyzeLinks(input, signal, deps) {
       const scoped = message.includes("[URL") ? message.includes(marker) : urls.length === 1 && !input.multiple;
       if (!scoped) continue;
       const flags = (findings ?? []).filter(f => f.index === i && f.quote?.trim() && message.includes(f.quote));
-      for (const clause of activeClauses(message)) {
-        const demand = requestSignal(clause);
+      for (const sentence of message.split(/[.!?;\n]+/)) {
+        const demand = activeClauses(sentence).map(requestSignal).find(Boolean);
         if (!demand) continue;
-        const markers = clause.match(/\[url[^\]]*\]/g) ?? [];
-        if (markers.length > 1 || (markers.length && !markers.includes(marker.toLowerCase()))) continue;
+        const markers = sentence.match(/\[URL[^\]]*\]/g) ?? [];
+        if (markers.length && !markers.includes(marker)) continue;
+        if (markers.length > 1 || (!markers.length && (input.multiple || urls.length>1))) {
+          signals.push("AMBIGUOUS_REQUEST");
+          continue;
+        }
         signals.push(demand);
         quotes.push(message.slice(0,240));
       }

@@ -4,7 +4,7 @@ import vm from "node:vm";
 import {readFileSync} from "node:fs";
 const source = name => readFileSync(new URL("../../extension/"+name+".js",import.meta.url),"utf8");
 test("same sender 5+5, debounce, flush, reset and split seven URLs",async () => {
-  const calls=[],window={};
+  const calls=[],window={ZALO_SELECTORS:{chatContainer:"chat",link:"a"}};
   let timer;
   const chrome={runtime:{sendMessage:async ({input})=>{
     calls.push(input);
@@ -32,4 +32,16 @@ test("same sender 5+5, debounce, flush, reset and split seven URLs",async () => 
   assert.equal(calls[2].before.length,0);
   ctx.reset();
   assert.equal(await ctx.resolve(many,url+6),null);
+  let removed=0;
+  const container={dataset:{}};
+  const node={dataset:{senderId:"a",messageId:"m"},closest:s=>s?.includes(".me")?null:container,
+    querySelectorAll:()=>[{remove(){removed++}}]};
+  window.ZALO_SELECTORS={chatContainer:"chat",link:"a"};
+  const prior=ctx.observe({chat:"x",node,id:"m",sender:"a",text:"a",urls:[]});
+  node.dataset.messageId="m2";
+  node.querySelectorAll=s=>s.includes("antiscam")?[{remove(){removed++}}]:[];
+  const next=ctx.capture(node,"b");
+  assert.equal(removed,1);
+  assert.notEqual(next.chat,"same display name");
+  assert.notEqual(prior,next);
 });

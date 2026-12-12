@@ -50,7 +50,9 @@ export async function checkGoogle(url, signal) {
       const hits = new Set();
       for (const {fullHash,fullHashDetails} of fullHashes) {
         if (typeof fullHash !== "string" || Buffer.from(fullHash,"base64").length !== 32 ||
-            !Array.isArray(fullHashDetails) || !fullHashDetails.length) return "error";
+            !Array.isArray(fullHashDetails) || !fullHashDetails.length ||
+            fullHashDetails.some(d => typeof d?.threatType !== "string" ||
+              (d.attributes !== undefined && !Array.isArray(d.attributes)))) return "error";
         if (fullHashDetails.some(d => threats.has(d.threatType) && !d.attributes?.length)) hits.add(fullHash);
       }
       for (const id of missing) cache.set(id,{until,hits});

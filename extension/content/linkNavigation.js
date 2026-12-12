@@ -13,6 +13,10 @@
     }
 
     const unsubscribe = ctx.onChange((entry,url,view) => {
+      if (!view) {
+        if (active?.entry === entry) cancel();
+        return;
+      }
       const key = keyFor(entry,url);
       if (view.level !== "PENDING" && accepted.get(key)?.proof !== evidence(view)) accepted.delete(key);
       if (active?.entry === entry && active.url === url && !active.waiting) {
@@ -25,9 +29,10 @@
           (event.type==="auxclick" ? event.button!==1 : event.button>0)) return;
       const selectors = window.ZALO_SELECTORS;
       const anchor = event.target.closest?.(selectors.link);
-      if (!anchor || anchor.closest?.(".antiscam-link")?.classList?.contains("antiscam-link")) return;
+      if (!anchor || event.target.closest(".antiscam-link")?.classList?.contains("antiscam-link")) return;
       const node = anchor.closest(selectors.messageItem);
-      if (!node || (selectors.chatContainer && !node.closest(selectors.chatContainer))) return;
+      if (!node || (selectors.chatContainer && (!node.closest(selectors.chatContainer) ||
+          node.closest(".me,[data-id^='div_SentMsg']")))) return;
       const target = () => ctx.targetUrl(anchor) || ctx.targetUrl(anchor.querySelector?.("a[href]") || anchor);
       const url = target();
       if (!url && anchor.tagName === "A") return;
@@ -38,7 +43,9 @@
       if (!entry) return;
       if (!url) {
         const view = {level:"UNKNOWN",domain:"Địa chỉ bị ẩn",missing:["target"],signals:[],quotes:[],waitMs:10000};
-        window.linkWarning.badge(anchor,view,()=>ctx.panel(view,"details"));
+        active = {entry,url,close:window.linkWarning.show(view,{
+          cancel, family(){ cancel(); ctx.panel(view,"family"); }
+        })};
         return;
       }
       const key = keyFor(entry,url);

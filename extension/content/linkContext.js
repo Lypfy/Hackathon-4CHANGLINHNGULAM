@@ -64,15 +64,20 @@
     }
   }
 
+  function discard(entry) {
+    clearTimeout(entry.timer);
+    entry.node?.querySelectorAll(".antiscam-link,.antiscam-link-summary").forEach(n=>n.remove());
+    if (entry.node) nodes.delete(entry.node);
+    for (const notify of listeners) notify(entry,null,null);
+    entries.delete(entry.id);
+  }
+
   function observe(item) {
     const old = entries.get(item.id);
     if (old && old.text===item.text && old.sender===item.sender && old.chat===item.chat &&
         old.node===item.node && JSON.stringify(old.urls)===JSON.stringify(item.urls)) return old;
-    if (old) {
-      clearTimeout(old.timer);
-      old.node?.querySelectorAll(".antiscam-link,.antiscam-link-summary").forEach(n=>n.remove());
-    }
-    const prior = item.sender ? [...entries.values()].filter(e=>e.sender===item.sender && e.chat===item.chat && e!==old) : [];
+    if (old) discard(old);
+    const prior = item.sender ? [...entries.values()].filter(e=>current(e) && e.sender===item.sender && e.chat===item.chat) : [];
     const entry = {...item,before:prior.slice(-5).map(e=>e.text),after:[],views:new Map(),tasks:new Map(),revision:0};
     entries.set(item.id,entry);
     if (item.node) nodes.set(item.node,entry);
@@ -92,13 +97,12 @@
     }
     if (entries.size>100) {
       const first = entries.values().next().value;
-      clearTimeout(first.timer);
-      entries.delete(first.id);
+      discard(first);
     }
     return entry;
   }
 
-  function capture(node,chat,text) {
+  function capture(node,text) {
     const container = node.closest(selectors.chatContainer);
     if (!container || node.closest(".me,[data-id^='div_SentMsg']")) return null;
     const urls = new Set([...node.querySelectorAll(selectors.link)].map(targetUrl).filter(Boolean));
@@ -109,11 +113,8 @@
     const sender = node.dataset;
     const id = node.dataset.messageId || node.dataset.msgId || node;
     const previous = nodes.get(node);
-    if (previous && previous.id!==id) {
-      clearTimeout(previous.timer);
-      entries.delete(previous.id);
-    }
-    return observe({node,id,chat:container.dataset.chatId || chat || container,
+    if (previous && previous.id!==id) discard(previous);
+    return observe({node,id,chat:container.dataset.chatId || container,
       sender:sender.senderId || sender.uid || null,urls:[...urls],text:text.slice(0,2000)});
   }
 
@@ -128,11 +129,7 @@
   }
 
   function reset() {
-    for (const e of entries.values()) {
-      clearTimeout(e.timer);
-      e.node?.querySelectorAll(".antiscam-link,.antiscam-link-summary").forEach(n=>n.remove());
-    }
-    entries.clear();
+    for (const e of entries.values()) discard(e);
   }
   window.linkContext = {observe,resolve,reset,capture,targetUrl,panel,
     entryFor:node=>nodes.get(node.closest(selectors.messageItem)),

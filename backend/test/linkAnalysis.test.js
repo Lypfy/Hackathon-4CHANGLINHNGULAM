@@ -33,10 +33,24 @@ test("per-link auth, masking, scope, request ids and size", async t => {
   assert.ok(!links[3].quotes.join("").includes("123456"));
 });
 
+test("mask secrets before AI, preserve signals on partial failure",async()=>{
+  let prompt;
+  const data={...input,urls:[urls[0]],text:"Mật khẩu MyS3cr3t, OTP 123 456, https://a.example/?token=private"};
+  await analyzeLinks(data,AbortSignal.timeout(1000),{...deps,analyzeLinkContext:async p=>{prompt=JSON.stringify(p);return []}});
+  assert.doesNotMatch(prompt,/MyS3cr3t|123 456|private/);
+});
+
 test("negation, lost services and fabricated quotes",async () => {
   const run = async (text,extra={}) => (await analyzeLinks({...input,text,urls:[urls[0]]},AbortSignal.timeout(5000),{...deps,...extra}))[0];
   assert.equal((await run("Đừng gửi OTP")).level,"GREEN");
   assert.equal((await run("Nhập OTP")).level,"RED");
+  assert.equal((await run("Không nhập OTP")).level,"GREEN");
+  const [a,b]=await analyzeLinks({...input,urls:urls.slice(0,2),text:urls[0]+"\nNhập OTP "+urls[1]},AbortSignal.timeout(1000),deps);
+  assert.deepEqual([a.level,b.level],["GREEN","RED"]);
+  const [first,second]=await analyzeLinks({...input,urls:urls.slice(0,2),text:"Nhập OTP\n"+urls[0]+"\n"+urls[1]},AbortSignal.timeout(1000),deps);
+  assert.deepEqual([first.level,second.level],["YELLOW","YELLOW"]);
+  const dotted=await analyzeLinks({...input,text:urls.slice(0,3).join(" ")+"; "+urls[3]+" hãy nhập OTP."},AbortSignal.timeout(1000),deps);
+  assert.deepEqual(dotted.map(r=>r.level),["GREEN","GREEN","GREEN","RED"]);
   assert.equal((await run("Tài liệu",{checkGoogle:async()=>"error"})).level,"YELLOW");
   assert.equal((await run("Tài liệu",{checkGoogle:async()=>"error",analyzeLinkContext:async()=>{throw Error()}})).level,"UNKNOWN");
 });
