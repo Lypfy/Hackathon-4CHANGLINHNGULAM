@@ -169,6 +169,15 @@ function renderResult(result) {
       } else li.append(c.title || "");
     },
   );
+
+  if (result.focusExplanation) {
+    const target = $("reasons-section").hidden
+      ? $("result-section")
+      : $("reasons-section");
+    requestAnimationFrame(() =>
+      target.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }
 }
 
 async function runAnalyze(payload = {}) {
@@ -189,14 +198,19 @@ async function runAnalyze(payload = {}) {
   $("loading-section").hidden = false;
 
   const body = {
-    source: payload.source === "contextmenu" ? "contextmenu" : "sidepanel",
+    source:
+      payload.source === "contextmenu" || payload.source === "autowatch"
+        ? payload.source
+        : "sidepanel",
     ...(text && { text }),
     ...(url && { url }),
     ...(imageBase64 && { imageBase64 }),
   };
   try {
     const result = await api("/api/analyze", body);
-    renderResult(result);
+    renderResult(
+      payload.focusExplanation ? { ...result, focusExplanation: true } : result,
+    );
   } catch (err) {
     showNotice(
       err instanceof Error
@@ -276,7 +290,7 @@ async function consumePendingCheck(pending) {
   if (pending.notice) return showNotice(pending.notice);
   $("check-input").value = pending.text || pending.url || "";
   setImagePreview(pending.imageBase64 || null);
-  await runAnalyze({ ...pending, source: "contextmenu" });
+  await runAnalyze({ ...pending, source: pending.source || "contextmenu" });
 }
 
 async function init() {

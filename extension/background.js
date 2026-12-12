@@ -106,9 +106,9 @@ async function analyzeForAutowatch(text) {
   return response.json();
 }
 
-async function saveAutowatchResult(result) {
+async function saveAutowatchResult(result, { force = false, focus = false } = {}) {
   if (result?.level !== "RED" && result?.level !== "YELLOW") return;
-  if (result.level === "YELLOW") {
+  if (!force && result.level === "YELLOW") {
     const { latestAutowatchResult: prev } = await chrome.storage.session.get(
       "latestAutowatchResult",
     );
@@ -119,11 +119,30 @@ async function saveAutowatchResult(result) {
       ...result,
       source: "autowatch",
       receivedAt: Date.now(),
+      ...(focus ? { focusExplanation: Date.now() } : {}),
     },
   });
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "AUTOWATCH_OPEN_EXPLANATION") {
+    if (sender.tab?.id !== undefined) {
+      chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {});
+    }
+    const task =
+      message.isSingle && message.result
+        ? saveAutowatchResult(message.result, { force: true, focus: true })
+        : chrome.storage.session.set({
+            pendingCheck: {
+              text: message.text || "",
+              source: "autowatch",
+              focusExplanation: true,
+              createdAt: Date.now(),
+            },
+          });
+    task.then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (message?.type === "AUTOWATCH_RESET") {
     chrome.storage.session
       .remove("latestAutowatchResult")

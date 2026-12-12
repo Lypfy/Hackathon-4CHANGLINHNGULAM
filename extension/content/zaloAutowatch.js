@@ -102,6 +102,7 @@
 
   function clearMessageStyle(node) {
     const target = getBadgeTarget(node);
+    target.querySelector(".antiscam-explain-btn")?.remove();
     Object.assign(target.style, {
       backgroundColor: "",
       color: "",
@@ -112,7 +113,7 @@
     target.removeAttribute("title");
   }
 
-  function attachMessageBadge(node, result) {
+  function attachMessageBadge(node, result, text = "", isSingle = true) {
     if (!result) {
       const target = getBadgeTarget(node);
       Object.assign(target.style, {
@@ -141,6 +142,35 @@
     target.title = isRed
       ? "Nguy hiểm – đừng làm theo"
       : "Đáng ngờ – hãy xác minh trước khi làm theo";
+
+    target.querySelector(".antiscam-explain-btn")?.remove();
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "antiscam-explain-btn";
+    btn.textContent = "Xem giải thích";
+    Object.assign(btn.style, {
+      display: "block",
+      marginTop: "6px",
+      padding: "4px 10px",
+      fontSize: "13px",
+      fontWeight: "700",
+      borderRadius: "6px",
+      border: `1px solid ${isRed ? "#b91c1c" : "#b45309"}`,
+      backgroundColor: "#ffffff",
+      color: isRed ? "#7f1d1d" : "#78350f",
+      cursor: "pointer",
+    });
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      sendRuntimeMessage({
+        type: "AUTOWATCH_OPEN_EXPLANATION",
+        text,
+        result,
+        isSingle,
+      });
+    });
+    target.appendChild(btn);
   }
 
   function scheduleFlush(delayMs = DEBOUNCE_MS) {
@@ -194,10 +224,13 @@
           });
         } else {
           const hasAnyDirect = items.some((i) => i.direct);
+          const isSingle = items.length === 1;
           items.forEach((item) => {
-            if (!hasAnyDirect || item.direct || items.length === 1) {
-              rememberResult(item.hash, result);
-              item.nodes.forEach((n) => attachMessageBadge(n, result));
+            if (!hasAnyDirect || item.direct || isSingle) {
+              if (isSingle) rememberResult(item.hash, result);
+              item.nodes.forEach((n) =>
+                attachMessageBadge(n, result, item.text, isSingle),
+              );
             } else {
               item.nodes.forEach(clearMessageStyle);
             }
@@ -222,7 +255,7 @@
     const hash = hashText(text);
     const cached = resultCache.get(hash);
     if (cached) {
-      attachMessageBadge(node, cached);
+      attachMessageBadge(node, cached, text, true);
       if (cached.level === "RED" || cached.level === "YELLOW") {
         sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: cached });
       }
