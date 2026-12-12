@@ -110,7 +110,7 @@
     const clone = textEl.cloneNode(true);
     if (clone instanceof Element) {
       clone
-        .querySelectorAll(".antiscam-explain-btn, .antiscam-dismiss-btn, .antiscam-img-bar")
+        .querySelectorAll(".antiscam-explain-btn, .antiscam-dismiss-btn, .antiscam-img-bar, .antiscam-link, .antiscam-link-summary")
         .forEach((el) => el.remove());
     }
     return (clone.textContent || "").trim();
@@ -824,10 +824,10 @@
     if (!autowatchEnabled) return;
     inspectMessageImages(node);
 
-    if (observedTextNodes.has(node)) return;
-    observedTextNodes.add(node);
-
     const text = extractMessageText(node);
+    const entry = window.linkContext?.capture(node,currentChatKey,text);
+    if (entry?.urls.length || observedTextNodes.has(node)) return;
+    observedTextNodes.add(node);
     if (isMessageDismissed(node)) return;
     if (!passesLocalFilter(text)) return;
 
@@ -897,6 +897,7 @@
 
   function resetForChatSwitch(nextKey) {
     closeQrBubble();
+    window.linkContext?.reset();
     currentChatKey = nextKey;
     chatEpoch += 1;
     if (debounceTimer) {
@@ -936,6 +937,14 @@
 
       const batch = [];
       for (const mutation of mutations) {
+        if (window.linkContext && (mutation.type !== "attributes" || mutation.attributeName === "href" ||
+            mutation.attributeName?.startsWith("data-"))) {
+          const target = mutation.target?.parentElement && (mutation.target instanceof Element ? mutation.target : mutation.target.parentElement);
+          const parent = target?.closest(SELECTORS.messageItem);
+          if (parent && !target.closest(".antiscam-link,.antiscam-link-summary")) {
+            window.linkContext?.capture(parent,currentChatKey,extractMessageText(parent));
+          }
+        }
         if (mutation.type === "attributes" && mutation.target instanceof HTMLImageElement) {
           const img = mutation.target;
           if (img.closest(SELECTORS.chatContainer) && img.closest(SELECTORS.messageItem)) {
@@ -975,7 +984,7 @@
           }
           for (const item of items) {
             if (item.closest(SELECTORS.chatContainer)) {
-              if (!observedTextNodes.has(item)) {
+              if (window.linkContext || !observedTextNodes.has(item)) {
                 batch.push(item);
               } else {
                 inspectMessageImages(item);
@@ -1003,7 +1012,8 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["src", "srcset", "sizes"],
+      characterData: true,
+      attributeFilter: ["src", "srcset", "sizes", "href", "data-url", "data-href", "data-sender-id", "data-message-id"],
     });
   }
 

@@ -183,6 +183,14 @@ async function openLinkPanel(tabId,view,action) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "ANALYZE_LINKS") {
+    if (sender.origin !== "https://chat.zalo.me" || !sender.tab?.id) return;
+    fetch(API_BASE+"/api/analyze-links", {
+      method:"POST", headers:{"Content-Type":"application/json","X-Api-Key":API_KEY},
+      body:JSON.stringify(message.input),signal:AbortSignal.timeout(5000),redirect:"error",
+    }).then(res=>res.ok ? res.json() : null).then(sendResponse).catch(()=>sendResponse(null));
+    return true;
+  }
   if (message?.type === "LINK_PANEL") {
     const {view,action} = message;
     if (sender.origin !== "https://chat.zalo.me" || !sender.tab?.id ||
