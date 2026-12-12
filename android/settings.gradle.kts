@@ -23,3 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AntiScam"
+include(":app")
