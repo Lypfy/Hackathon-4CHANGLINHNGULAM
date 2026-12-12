@@ -1,4 +1,5 @@
 // @ts-check
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const DEFAULT_ACK_TIMEOUT_MS = 30_000;
 
@@ -21,6 +22,7 @@ const DEFAULT_ACK_TIMEOUT_MS = 30_000;
  *   getSmsStatus: (requestId: string) => Promise<{ status: string }>,
  *   logSms?: (input: { requestId: string, maskedPhone: string, status: string }) => Promise<unknown>,
  *   ackTimeoutMs?: number,
+ *   tokenStorePath?: string,
  * }} deps
  */
 export function createAlertCoordinator(deps) {
@@ -28,6 +30,35 @@ export function createAlertCoordinator(deps) {
 
   /** @type {Map<string, { token: string, familyCode: string, label: string, updatedAt: number }>} */
   const guardianTokens = new Map();
+
+  if (deps.tokenStorePath && existsSync(deps.tokenStorePath)) {
+    try {
+      const saved = JSON.parse(readFileSync(deps.tokenStorePath, "utf8"));
+      if (Array.isArray(saved)) {
+        for (const entry of saved) {
+          if (entry && typeof entry.token === "string" && entry.token.trim()) {
+            guardianTokens.set(entry.token.trim(), {
+              token: entry.token.trim(),
+              familyCode: typeof entry.familyCode === "string" ? entry.familyCode.trim() : "",
+              label: typeof entry.label === "string" ? entry.label.trim() : "Người thân",
+              updatedAt: Number(entry.updatedAt) || Date.now(),
+            });
+          }
+        }
+      }
+    } catch {
+      // Bỏ qua file cache hỏng và dùng danh sách trống.
+    }
+  }
+
+  function persistTokens() {
+    if (!deps.tokenStorePath) return;
+    try {
+      writeFileSync(deps.tokenStorePath, JSON.stringify([...guardianTokens.values()], null, 2), "utf8");
+    } catch {
+      // Không chặn luồng chính nếu không ghi được cache tạm.
+    }
+  }
 
   /**
    * @type {Map<string, {
@@ -50,6 +81,7 @@ export function createAlertCoordinator(deps) {
 
     if (role !== "guardian") {
       guardianTokens.delete(token);
+      persistTokens();
       return { registered: false, activeTokens: guardianTokens.size };
     }
 
@@ -59,6 +91,7 @@ export function createAlertCoordinator(deps) {
       if (oldest !== undefined) guardianTokens.delete(oldest);
     }
     guardianTokens.set(token, { token, familyCode, label, updatedAt: Date.now() });
+    persistTokens();
     return { registered: true, activeTokens: guardianTokens.size };
   }
 
@@ -123,6 +156,7 @@ export function createAlertCoordinator(deps) {
     for (const badToken of pushResult.invalidTokens ?? []) {
       guardianTokens.delete(badToken);
     }
+    if ((pushResult.invalidTokens ?? []).length > 0) persistTokens();
 
     return {
       triggered: Boolean(pushResult.ok && pushResult.sent > 0),
@@ -167,6 +201,7 @@ export function createAlertCoordinator(deps) {
       for (const badToken of pushResult.invalidTokens ?? []) {
         guardianTokens.delete(badToken);
       }
+      if ((pushResult.invalidTokens ?? []).length > 0) persistTokens();
 
       if (pushResult.ok && pushResult.sent > 0) {
         const timer = setTimeout(() => {
@@ -245,6 +280,7 @@ export function createAlertCoordinator(deps) {
   return {
     registerDeviceToken,
     listTokensForFamily,
+    getTokenCount: () => guardianTokens.size,
     triggerPushOnly,
     triggerAlert,
     acknowledgeAlert,

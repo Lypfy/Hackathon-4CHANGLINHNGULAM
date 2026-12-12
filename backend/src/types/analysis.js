@@ -36,7 +36,7 @@
  * @property {string} speechText
  * @property {Coverage} coverage
  * @property {{ title: string, source: string, url: string }[]} citations
- * @property {{ found: true, valid: boolean, bank: string | null, bin: string | null, account: string | null, accountFull: string | null, amount: number | null, message: string | null, url: string | null, wifi: {ssid:string, password:string, authentication:string} | null } | null} qr
+ * @property {{ found: true, type?: string, valid: boolean, bank: string | null, bin: string | null, account: string | null, accountFull: string | null, recipientName?: string | null, amount: number | null, message: string | null, url: string | null, wifi: {ssid:string, password:string, authentication:string} | null, urlAnalysis?: { status: string, level: Level, domain: string | null, ageDays: number | null, reasons: Reason[] } | null } | null} qr
  */
 /** @typedef {{url:string, signals:string[], quotes:string[], missing:string[]}} LinkEvidence */
 /** @typedef {LinkEvidence & {level:Level|'UNKNOWN', waitMs:0|10000}} LinkDecision */

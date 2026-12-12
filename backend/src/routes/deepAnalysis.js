@@ -95,7 +95,7 @@ const services = {
 
 /** @typedef {{ id: number, level: 'RED'|'YELLOW'|'GREEN', confidence: number, scenarioId: string | null, redFlags: string[], advice: string[], summaryForElder: string }} BatchAiItem */
 
-/** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string, ackTimeoutMs?: number}} [options] */
+/** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string, ackTimeoutMs?: number, tokenStorePath?: string}} [options] */
 export function createDeepAnalysisRouter(options = {}) {
   const deps = { ...services, ...options };
   const { allowExtension, requireApiKey } = createExtensionAuth(options);
@@ -106,6 +106,7 @@ export function createDeepAnalysisRouter(options = {}) {
     getSmsStatus: deps.getAlertSmsStatus,
     logSms: deps.logSms,
     ackTimeoutMs: options.ackTimeoutMs,
+    tokenStorePath: options.tokenStorePath,
   });
   /** @type {string[] | null} */
   let runtimeRecipients = null;
@@ -150,6 +151,7 @@ export function createDeepAnalysisRouter(options = {}) {
           ? "online"
           : "offline",
       fcm: deps.isFcmConfigured() ? "configured" : "disabled",
+      guardianDevices: alertCoordinator.getTokenCount(),
       db,
     });
   });
@@ -164,6 +166,7 @@ export function createDeepAnalysisRouter(options = {}) {
       return response.status(400).json({ detail: "Token hoặc vai trò thiết bị không hợp lệ." });
     }
     const status = alertCoordinator.registerDeviceToken({ token, role, familyCode, label });
+    console.info(`[FCM] register role=${role} familyCode=${familyCode || "-"} label=${label || "-"} activeTokens=${status.activeTokens}`);
     return response.set("Cache-Control", "no-store").json({ ok: true, ...status });
   });
 
@@ -399,6 +402,7 @@ export function createDeepAnalysisRouter(options = {}) {
       recipientsOverride: runtimeRecipients ?? undefined,
       checkLogged: meta.checkLogged,
     });
+    console.info(`[Alert] manual requestId=${requestId} familyCode=${body.familyCode || "-"} status=${result.status} recipients=${result.recipients}`);
     return response.set("Cache-Control", "no-store").json(result);
   });
 
@@ -418,6 +422,7 @@ export function createDeepAnalysisRouter(options = {}) {
       scenarioName: meta.scenarioName,
       familyCode,
     });
+    console.info(`[FCM] auto-push requestId=${requestId} familyCode=${familyCode || "-"} status=${result.status} recipients=${result.recipients}`);
     return response.set("Cache-Control", "no-store").json(result);
   });
 

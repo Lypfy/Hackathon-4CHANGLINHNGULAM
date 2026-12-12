@@ -21,6 +21,10 @@ export function connectionConfig() {
 export async function getPool() {
   if (!poolPromise) {
     const pool = new sql.ConnectionPool(connectionConfig());
+    pool.on('error', error => {
+      console.error('[DB] Pool error:', error?.message ?? error);
+      if (poolPromise === pending) poolPromise = undefined;
+    });
     const pending = pool.connect().catch(async error => {
       if (poolPromise === pending) poolPromise = undefined;
       await pool.close().catch(() => {});

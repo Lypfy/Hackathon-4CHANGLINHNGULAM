@@ -17,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import com.example.antiscam.data.AntiScamApiClient
 import com.example.antiscam.data.LocalStore
@@ -116,6 +119,44 @@ class MainActivity : ComponentActivity() {
                     elderRoute = ElderRoute.HOME
                 }
 
+                val syncPushToken: (AppSettings, Boolean) -> Unit = { current, showErrorToast ->
+                    if (current.onboarded) {
+                        FirebaseMessaging.getInstance().token
+                            .addOnSuccessListener { token ->
+                                if (!token.isNullOrBlank()) {
+                                    scope.launch {
+                                        val ok = runCatching {
+                                            apiClient.registerPushToken(
+                                                baseUrl = current.serverUrl,
+                                                apiKey = current.apiKey,
+                                                token = token,
+                                                role = if (current.role == AppRole.GUARDIAN) "guardian" else "elder",
+                                                familyCode = current.familyCode,
+                                                label = current.guardianName,
+                                            )
+                                        }.getOrDefault(false)
+                                        if (!ok && showErrorToast) {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Chưa đăng ký được thiết bị nhận FCM lên máy chủ.",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                            .addOnFailureListener { err ->
+                                if (showErrorToast) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Lỗi Firebase FCM: ${err.message}",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                    }
+                }
+
                 val refreshHealth: (AppSettings) -> Unit = { current ->
                     scope.launch {
                         val ok = runCatching {
@@ -123,6 +164,7 @@ class MainActivity : ComponentActivity() {
                         }.getOrDefault(false)
                         serverOk = ok
                         if (ok) {
+                            syncPushToken(current, current.role == AppRole.GUARDIAN)
                             val localPhones = current.smsRecipients
                                 .split(",", ";")
                                 .map { it.trim() }
@@ -170,6 +212,9 @@ class MainActivity : ComponentActivity() {
                         serverOk = healthOk
 
                         var toastText = "Đã lưu cài đặt."
+                        if (healthOk) {
+                            syncPushToken(cleanUpdated, cleanUpdated.role == AppRole.GUARDIAN)
+                        }
                         if (healthOk && phones.isNotEmpty()) {
                             runCatching {
                                 apiClient.saveRecipients(cleanUpdated.serverUrl, cleanUpdated.apiKey, phones)
@@ -353,34 +398,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val syncPushToken: (AppSettings) -> Unit = { current ->
-                    if (current.onboarded) {
-                        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-                            if (!token.isNullOrBlank()) {
-                                scope.launch {
-                                    runCatching {
-                                        apiClient.registerPushToken(
-                                            baseUrl = current.serverUrl,
-                                            apiKey = current.apiKey,
-                                            token = token,
-                                            role = if (current.role == AppRole.GUARDIAN) "guardian" else "elder",
-                                            familyCode = current.familyCode,
-                                            label = current.guardianName,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 val guardianNotifLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { }
 
+                DisposableEffect(this@MainActivity, settings) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME && settings.onboarded) {
+                            refreshHealth(settings)
+                        }
+                    }
+                    this@MainActivity.lifecycle.addObserver(observer)
+                    onDispose { this@MainActivity.lifecycle.removeObserver(observer) }
+                }
+
                 LaunchedEffect(settings.onboarded, settings.role, settings.serverUrl, settings.apiKey, settings.familyCode) {
                     refreshHealth(settings)
-                    syncPushToken(settings)
                     if (settings.onboarded && settings.role == AppRole.GUARDIAN &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
