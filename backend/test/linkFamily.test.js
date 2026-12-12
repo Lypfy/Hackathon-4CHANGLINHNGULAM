@@ -16,7 +16,7 @@ test("UNKNOWN stays distinct and SMS requires confirmation", async () => {
     api=async (path,body)=>{calls.push(body.requestId);return {status:"sent"}};
     document={getElementById:id=>({focus:()=>calls.push(id)})};
   `,context);
-  const view={domain:"x.example",level:"UNKNOWN",signals:[],missing:["google"],quotes:[],requestId:"r1"};
+  const view={domain:"x.example",level:"UNKNOWN",signals:[],missing:["backend"],quotes:[],requestId:"r1"};
   await context.consumeLinkView(view,"details");
   await context.consumeLinkView(view,"family");
   assert.ok(calls.includes("recipient-phones-input"));

@@ -3,6 +3,54 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
 const source = name => readFileSync(new URL("../../extension/"+name+".js",import.meta.url),"utf8");
+test("Zalo text-is-link uses its full URL only if no destination was supplied", () => {
+  const window={};
+  vm.runInNewContext(source("content/linkContext"),{window,URL});
+  const {targetUrl}=window.linkContext;
+  const anchor={matches:s=>s==="a.text-is-link",dataset:{},getAttribute:()=>null,textContent:" https://bank.example/login "};
+  assert.equal(targetUrl(anchor),"https://bank.example/login");
+  anchor.dataset.url="https://other.example/";
+  assert.equal(targetUrl(anchor),"https://other.example/");
+  anchor.getAttribute=()=>"https://actual.example/";
+  assert.equal(targetUrl(anchor),"https://actual.example/");
+  anchor.getAttribute=()=>"mailto:user@example.com";
+  assert.equal(targetUrl(anchor),null);
+  delete anchor.dataset.url;
+  anchor.getAttribute=()=>null;
+  anchor.textContent="https://bank.example/…";
+  assert.equal(targetUrl(anchor),null);
+});
+
+test("DOM replacement shares pending and finished scans but edits and chat changes rescan",async()=>{
+  const window={ZALO_SELECTORS:{link:"a"}}, calls=[];
+  const chrome={runtime:{sendMessage:async ({input})=>{
+    calls.push(input);
+    return {links:input.urls.map(url=>({url,level:"UNKNOWN",signals:[],missing:["backend"],quotes:[]}))};
+  }}};
+  window.linkWarning={badge:(node,after,view)=>node.label=view.level};
+  vm.runInNewContext(source("content/linkContext"),{window,chrome,URL,clearTimeout});
+  const ctx=window.linkContext;
+  const url="https://www.google.com/";
+  const item={id:"same",sender:null,chat:"one",text:"Tài liệu",urls:[url]};
+  function render() {
+    const node={isConnected:true,querySelectorAll:()=>[]};
+    return ctx.observe({...item,node});
+  }
+  const first=render();
+  first.node.isConnected=false;
+  const second=render();
+  await ctx.resolve(second,url);
+  assert.equal(second.node.label,"UNKNOWN");
+  const third=render();
+  assert.equal(third.node.label,"UNKNOWN");
+  assert.equal(calls.length,1);
+  item.text="Nhập OTP";
+  await ctx.resolve(render(),url);
+  item.chat="two";
+  await ctx.resolve(render(),url);
+  assert.equal(calls.length,3);
+});
+
 test("same sender 5+5, debounce, flush, reset and split seven URLs",async () => {
   const calls=[],window={ZALO_SELECTORS:{chatContainer:"chat",link:"a"}};
   let timer;

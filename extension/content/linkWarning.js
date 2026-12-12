@@ -6,7 +6,6 @@
   const colors = {RED:"#af2020", YELLOW:"#855000", UNKNOWN:"#475569", PENDING:"#1759a4"};
   const reasons = {
     AMBIGUOUS_REQUEST:"Tin nhắn yêu cầu thông tin nhạy cảm nhưng chưa rõ đường link nào liên quan.",
-    GOOGLE_HIT:"Google Safe Browsing ghi nhận nguy cơ ở địa chỉ này.",
     URL_BLACKLIST:"Địa chỉ thuộc danh sách cảnh báo.",
     OTP_REQUEST:"Có yêu cầu cung cấp mã OTP.",
     PASSWORD_REQUEST:"Có yêu cầu cung cấp mật khẩu.",
@@ -23,9 +22,8 @@
     URL_NO_HTTPS:"Kết nối không dùng HTTPS.",
     URL_NEW_DOMAIN:"Tên miền mới đăng ký.",
   };
-  const sources = {ai:"phân tích AI", google:"Google Safe Browsing", local:"danh mục nội bộ",
+  const sources = {ai:"phân tích AI", local:"danh mục nội bộ",
     context:"ngữ cảnh người gửi", backend:"máy chủ kiểm tra", target:"địa chỉ đích"};
-  const advisory = {title:"Advisory provided by Google",url:"https://developers.google.com/safe-browsing/v4/advisory"};
   function describe(view) {
     const {signals, missing, level} = view;
     const details = signals.map(s => reasons[s]).filter(Boolean);
@@ -36,7 +34,6 @@
       advice: signals.includes("URL_SHORTENER")
         ? ["Hãy yêu cầu người gửi cung cấp đường link đầy đủ."]
         : ["Không nhập mật khẩu, mã OTP hay tải ứng dụng lạ. Hãy kiểm tra qua kênh chính thức."],
-      citations: signals.includes("GOOGLE_HIT") ? [advisory] : [],
     };
   }
 
@@ -44,16 +41,16 @@
     return Object.assign(document.createElement(tag), {textContent});
   }
 
-  function badge(anchor, view, details) {
-    if (anchor.nextElementSibling?.classList.contains("antiscam-link")) anchor.nextElementSibling.remove();
+  function badge(node, after, view, details, multiple) {
     if (view.level === "GREEN") return;
-    const button = element("button", "🛡 " + labels[view.level]);
+    const button = element("button", "🛡 " + labels[view.level] + (multiple ? " · " + view.domain : ""));
     button.className = "antiscam-link";
     button.type = "button";
     button.style.cssText = "border:1px solid;border-radius:8px;font:600 13px/1.5 system-ui;background:white;cursor:pointer;margin:3px;padding:3px 7px;color:"+colors[view.level];
     button.disabled = view.level === "PENDING";
     button.onclick = e => { e.stopPropagation(); e.preventDefault(); details(); };
-    anchor.after(button);
+    if (after) after.after(button);
+    else node.append(button);
   }
 
   function show(view, actions) {
@@ -106,8 +103,6 @@
       dialog.append(element("p",info.reasons[0] || info.headline),
         element("p","Nếu đây là trang giả mạo, bạn có thể bị mất tài khoản, lộ thông tin hoặc mất tiền."),
         details,element("p",info.advice[0]));
-      if (info.citations.length) dialog.append(Object.assign(element("a",advisory.title),{
-        href:advisory.url,target:"_blank",rel:"noopener noreferrer"}));
     }
     const cancel = button("Hủy thao tác",actions.cancel);
     if (view.level !== "PENDING") {

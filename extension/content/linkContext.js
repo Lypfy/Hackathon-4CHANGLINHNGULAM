@@ -8,18 +8,28 @@
   const current = entry => entries.get(entry.id) === entry && entry.node?.isConnected !== false;
 
   function targetUrl(anchor) {
-    const raw = anchor.getAttribute("href") || anchor.dataset.url || anchor.dataset.href;
+    let raw = anchor.getAttribute("href") || anchor.dataset.url || anchor.dataset.href;
+    if (!raw && anchor.matches("a.text-is-link")) {
+      raw = anchor.textContent.trim();
+      if (!/^https?:\/\/\S+$/i.test(raw) || /…|\.\.\.$/.test(raw)) return null;
+    }
     const url = URL.parse(raw);
     return url && /^https?:$/.test(url.protocol) ? url.href : null;
   }
 
   function paint(entry) {
     if (!entry.node || !current(entry)) return;
+    entry.node.querySelectorAll(".antiscam-link,.antiscam-link-summary").forEach(n=>n.remove());
+    const anchors = new Map();
     for (const anchor of entry.node.querySelectorAll(selectors.link)) {
-      const view = entry.views.get(targetUrl(anchor));
-      if (view) window.linkWarning.badge(anchor,view,()=>panel(view,"details"));
+      anchors.set(targetUrl(anchor),anchor);
     }
-    entry.node.querySelector(".antiscam-link-summary")?.remove();
+    for (const [url,view] of entry.views) {
+      const anchor = anchors.get(url);
+      const clipped = anchor?.closest(".overflow-hidden");
+      const after = clipped && entry.node.contains(clipped) && clipped!==entry.node ? clipped : anchor;
+      window.linkWarning.badge(entry.node,after,view,()=>panel(view,"details"),entry.urls.length>1);
+    }
     const count = [...entry.views.values()].filter(v=>v.level==="RED").length;
     if (count && entry.urls.length > 1) {
       const summary = document.createElement("strong");
@@ -45,7 +55,8 @@
         senderKnown:!!entry.sender,multiple:entry.urls.length>1};
       const task = (async () => {
         const data = await chrome.runtime.sendMessage({type:"ANALYZE_LINKS",input}).catch(()=>null);
-        if (!current(entry) || entry.revision !== revision) return;
+        // A detached message can be remounted after this response arrives.
+        if (entries.get(entry.id) !== entry || entry.revision !== revision) return;
         for (const [index,url] of urls.entries()) {
           const row = data?.links?.[index];
           const domain = new URL(url).hostname;
@@ -64,18 +75,30 @@
     }
   }
 
-  function discard(entry) {
-    clearTimeout(entry.timer);
+  function detach(entry) {
     entry.node?.querySelectorAll(".antiscam-link,.antiscam-link-summary").forEach(n=>n.remove());
     if (entry.node) nodes.delete(entry.node);
     for (const notify of listeners) notify(entry,null,null);
+  }
+
+  function discard(entry) {
+    clearTimeout(entry.timer);
+    detach(entry);
     entries.delete(entry.id);
   }
 
   function observe(item) {
     const old = entries.get(item.id);
     if (old && old.text===item.text && old.sender===item.sender && old.chat===item.chat &&
-        old.node===item.node && JSON.stringify(old.urls)===JSON.stringify(item.urls)) return old;
+        JSON.stringify(old.urls)===JSON.stringify(item.urls)) {
+      if (old.node !== item.node) {
+        detach(old);
+        old.node = item.node;
+        if (old.node) nodes.set(old.node,old);
+        paint(old);
+      }
+      return old;
+    }
     if (old) discard(old);
     const prior = item.sender ? [...entries.values()].filter(e=>current(e) && e.sender===item.sender && e.chat===item.chat) : [];
     const entry = {...item,before:prior.slice(-5).map(e=>e.text),after:[],views:new Map(),tasks:new Map(),revision:0};
@@ -102,7 +125,16 @@
     return entry;
   }
 
+  function messageNode(node) {
+    if (node?.matches?.(selectors.receivedText)) {
+      return node.parentElement?.closest(selectors.messageItem) || node;
+    }
+    return node;
+  }
+
   function capture(node,text) {
+    // Keep previews and sender metadata on the wrapper when Zalo nests received text.
+    node = messageNode(node);
     const container = node.closest(selectors.chatContainer);
     if (!container || node.closest(".me,[data-id^='div_SentMsg']")) return null;
     const urls = new Set([...node.querySelectorAll(selectors.link)].map(targetUrl).filter(Boolean));
@@ -111,7 +143,8 @@
       if (url) urls.add(url.href);
     }
     const sender = node.dataset;
-    const id = node.dataset.messageId || node.dataset.msgId || node;
+    const frame = node.closest("[data-qid]") || node.querySelector?.("[data-qid]");
+    const id = sender.messageId || sender.msgId || frame?.dataset.qid || node;
     const previous = nodes.get(node);
     if (previous && previous.id!==id) discard(previous);
     return observe({node,id,chat:container.dataset.chatId || container,
@@ -132,6 +165,6 @@
     for (const e of entries.values()) discard(e);
   }
   window.linkContext = {observe,resolve,reset,capture,targetUrl,panel,
-    entryFor:node=>nodes.get(node.closest(selectors.messageItem)),
+    entryFor:node=>nodes.get(messageNode(node.closest(selectors.messageItem))),
     onChange(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
 })();

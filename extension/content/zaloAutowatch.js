@@ -113,6 +113,12 @@
         .querySelectorAll(".antiscam-explain-btn, .antiscam-dismiss-btn, .antiscam-img-bar, .antiscam-link, .antiscam-link-summary")
         .forEach((el) => el.remove());
     }
+    if (window.linkContext) {
+      for (const link of clone.querySelectorAll(SELECTORS.link)) {
+        const url = window.linkContext.targetUrl(link);
+        if (url) link.replaceWith(" " + url + " ");
+      }
+    }
     return (clone.textContent || "").trim();
   }
 
@@ -950,6 +956,9 @@
 
       const batch = [];
       for (const mutation of mutations) {
+        if (window.linkContext && mutation.type === "childList" && [...mutation.addedNodes,...mutation.removedNodes].every(
+          n => n instanceof Element && n.matches(".antiscam-link,.antiscam-link-summary")
+        )) continue;
         if (window.linkContext && (mutation.type !== "attributes" || mutation.attributeName === "href" ||
             mutation.attributeName?.startsWith("data-"))) {
           const target = mutation.target?.parentElement && (mutation.target instanceof Element ? mutation.target : mutation.target.parentElement);
@@ -1027,7 +1036,7 @@
       attributes: true,
       characterData: true,
       attributeFilter: ["src", "srcset", "sizes", "href", "data-url", "data-href", "data-sender-id",
-        "data-message-id", "data-chat-id", "data-uid", "data-msg-id"],
+        "data-message-id", "data-chat-id", "data-uid", "data-msg-id", "data-qid"],
     });
   }
 

@@ -23,7 +23,7 @@ test("cancel late green, isolate decisions, expire consent and handle link gestu
   const click=(type="click",ctrlKey=false)=>handlers[type]({type,target:anchor,isTrusted:true,key:"Enter",
     button:type==="auxclick"?1:0,ctrlKey,preventDefault(){},stopImmediatePropagation(){}});
   const green={level:"GREEN",signals:[],quotes:[]};
-  const red={level:"RED",signals:["GOOGLE_HIT"],quotes:[]};
+  const red={level:"RED",signals:["URL_BLACKLIST"],quotes:[]};
   let task=click();
   actions.cancel();
   resolve(green);
@@ -47,15 +47,21 @@ test("cancel late green, isolate decisions, expire consent and handle link gestu
   const base=opens;
   await click(); await click("keydown"); await click("auxclick"); await click("click",true);
   assert.equal(opens-base,4);
-  anchor.tagName="DIV";
+  anchor.getAttribute=()=>null;
+  anchor.target="";
+  anchor.matches=s=>s==="a.text-is-link";
   await click();
   assert.equal(opens-base,5);
+  anchor.tagName="DIV";
+  await click();
+  assert.equal(opens-base,6);
   ctx.resolve=async()=>red;
   await click();
   anchor.isConnected=false;
   actions.proceed();
-  assert.equal(opens-base,5);
+  assert.equal(opens-base,6);
   anchor.isConnected=true;
+  anchor.tagName="A";
   ctx.targetUrl=()=>null;
   await click();
   assert.equal(prompts,5);

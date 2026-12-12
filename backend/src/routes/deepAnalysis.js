@@ -7,7 +7,6 @@ import { deadline, runAnalysis } from "../services/orchestrator.js";
 import { analyzeBatchWithAi, analyzeLinkContext } from "../services/aiService.js";
 import { listBrands } from "../services/db.js";
 import { analyzeLinks, validLinkInput } from "../services/linkAnalysis.js";
-import { checkGoogle } from "../services/safeBrowsing.js";
 import { retrieve } from "../services/ragService.js";
 import { analyzeUrl } from "../services/urlAnalyzer.js";
 import { assess, score } from "../services/scorer.js";
@@ -79,7 +78,7 @@ const services = {
   runAnalysis,
   analyzeBatchWithAi,
   retrieve,
-  analyzeUrl, analyzeLinkContext, listBrands, checkGoogle,
+  analyzeUrl, analyzeLinkContext, listBrands,
   listScenarios,
   listTextRules,
   checkBlacklist,

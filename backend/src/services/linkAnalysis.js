@@ -38,14 +38,11 @@ export async function analyzeLinks(input, signal, deps) {
   async function collect(work) {
     try { await work(); } catch { /* unset results count as unavailable below */ }
   }
-  const local = [], google = [];
+  const local = [];
   const jobs = [
     collect(async () => { findings = await deps.analyzeLinkContext({urls:hosts,messages},signal); }),
     collect(async () => { brands = await deps.listBrands(); }),
-    ...urls.flatMap((url,i) => [
-      collect(async () => { local[i] = await deps.analyzeUrl(url); }),
-      collect(async () => { google[i] = await deps.checkGoogle(url,signal); }),
-    ])
+    ...urls.map((url,i) => collect(async () => { local[i] = await deps.analyzeUrl(url); }))
   ];
   await Promise.race([Promise.all(jobs), new Promise(resolve => signal.addEventListener("abort",resolve,{once:true}))]);
   return results.map((row,i) => {
@@ -55,8 +52,6 @@ export async function analyzeLinks(input, signal, deps) {
       if (code.endsWith("_UNAVAILABLE")) missing.push("local");
       else signals.push(code);
     }
-    if (google[i] === "hit") signals.push("GOOGLE_HIT");
-    else if (google[i] !== "clear") missing.push("google");
     if (!findings) missing.push("ai");
     const marker = "[URL:" + i + "]";
     for (const message of messages) {

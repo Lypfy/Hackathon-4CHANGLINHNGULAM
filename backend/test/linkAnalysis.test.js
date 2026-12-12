@@ -8,7 +8,6 @@ const urls = ["a","b","c","d"].map(n => "https://"+n+".example/?secret=123456");
 const input = {urls,before:[],text:"Nhập OTP 123456 tại "+urls[3],after:[],senderKnown:true};
 const deps = {
   listBrands: async () => [{keywords:["bank"],officialDomains:["bank.example"]}],
-  checkGoogle: async () => "clear",
   analyzeUrl: async () => ({reasons:[]}),
   analyzeLinkContext: async data => {
     assert.ok(!JSON.stringify(data).includes("123456"));
@@ -51,6 +50,10 @@ test("negation, lost services and fabricated quotes",async () => {
   assert.deepEqual([first.level,second.level],["YELLOW","YELLOW"]);
   const dotted=await analyzeLinks({...input,text:urls.slice(0,3).join(" ")+"; "+urls[3]+" hãy nhập OTP."},AbortSignal.timeout(1000),deps);
   assert.deepEqual(dotted.map(r=>r.level),["GREEN","GREEN","GREEN","RED"]);
-  assert.equal((await run("Tài liệu",{checkGoogle:async()=>"error"})).level,"YELLOW");
-  assert.equal((await run("Tài liệu",{checkGoogle:async()=>"error",analyzeLinkContext:async()=>{throw Error()}})).level,"UNKNOWN");
+  const failedAI = {analyzeLinkContext:async()=>{throw Error("offline")}};
+  assert.equal((await run("Tài liệu",failedAI)).level,"YELLOW");
+  assert.equal((await run("Tài liệu",{...failedAI,listBrands:async()=>[]})).level,"UNKNOWN");
+  const [unknownSender] = await analyzeLinks({...input,text:"Tài liệu",senderKnown:false},AbortSignal.timeout(1000),deps);
+  assert.deepEqual(unknownSender.missing,["context"]);
+  assert.equal(unknownSender.level,"GREEN");
 });

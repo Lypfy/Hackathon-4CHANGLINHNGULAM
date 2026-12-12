@@ -35,7 +35,7 @@
           node.closest(".me,[data-id^='div_SentMsg']")))) return;
       const target = () => ctx.targetUrl(anchor) || ctx.targetUrl(anchor.querySelector?.("a[href]") || anchor);
       const url = target();
-      if (!url && anchor.tagName === "A") return;
+      if (!url && anchor.tagName === "A" && !anchor.matches("a.text-is-link")) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       cancel();
@@ -50,7 +50,7 @@
       }
       const key = keyFor(entry,url);
       const background = event.ctrlKey || event.metaKey || event.button===1;
-      const newTab = background || anchor.target==="_blank" || anchor.tagName!=="A";
+      const newTab = background || anchor.target==="_blank" || anchor.tagName!=="A" || !anchor.getAttribute("href");
       const valid = () => active === request && anchor.isConnected && target()===url && ctx.entryFor(anchor)===entry;
       const actions = {cancel};
       const request = {entry,url,refresh};

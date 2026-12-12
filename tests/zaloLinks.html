@@ -7,6 +7,23 @@
     <span class="text">Tin nhắn thử <a href="https://a.example/" target="_blank">Một</a>
     <a href="https://b.example/" target="_blank">Hai</a></span>
   </div>
+  <div class="chat-message" data-sender-id="sample-sender">
+    <div data-component="message-content-view" data-qid="sample@123_456_g789">
+      <div data-id="div_ReceivedMsg_Text">
+        <div class="overflow-hidden" style="overflow:hidden">
+          <span-15 data-component="text-container"><span class="text">Vui lòng nhập mã OTP để xác minh.</span><br>
+            <a class="text-is-link">https://vietcombank-xacminh.example/login</a>
+          </span-15>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div data-testid="message-item" data-message-id="ad">
+    <div data-url="https://zinst-stc.zadn.vn/cover.jpg">
+      <img data-url="https://zinst-stc.zadn.vn/cover.jpg" alt="Ảnh bài viết">
+      <span class="text">Cam và cà phê</span>
+    </div>
+  </div>
 </div>
 <output id="result">WAIT</output>
 <script>
@@ -15,7 +32,7 @@ window.chrome = window.chrome || {};
 chrome.runtime = {id:"mock",async sendMessage(m) {
   sent.push(m.type);
   if(m.type==="ANALYZE_LINKS") return {links:m.input.urls.map((url,i)=>({
-    url,level:i?"RED":"GREEN",signals:i?["OTP_REQUEST"]:[],quotes:[],missing:[]
+    url,level:i || m.input.text.includes("OTP")?"RED":"GREEN",signals:["OTP_REQUEST"],quotes:[],missing:[]
   }))};
 }};
 chrome.storage = {local:{get(_,cb){cb({autowatchEnabled:true})}},onChanged:{addListener(){}}};
@@ -27,8 +44,17 @@ chrome.storage = {local:{get(_,cb){cb({autowatchEnabled:true})}},onChanged:{addL
 <script src="../extension/content/zaloAutowatch.js"></script>
 <script>
 setTimeout(()=>{
-  const ok = sent.filter(x=>x==="ANALYZE_LINKS").length===1 &&
-    document.querySelectorAll(".antiscam-link").length===1 &&
+  const row=document.querySelector(".chat-message");
+  row.replaceWith(row.cloneNode(true));
+},100);
+setTimeout(()=>{
+  const link = document.querySelector(".text-is-link");
+  const badge = document.querySelector(".chat-message .antiscam-link");
+  const ok = sent.filter(x=>x==="ANALYZE_LINKS").length===2 &&
+    link.matches(window.ZALO_SELECTORS.link) && window.linkContext.targetUrl(link)===link.textContent &&
+    window.linkContext.entryFor(link)?.sender==="sample-sender" &&
+    badge?.textContent.includes("lừa đảo") && !badge.closest(".overflow-hidden") &&
+    document.querySelectorAll(".antiscam-link").length===2 &&
     document.querySelector(".antiscam-link-summary")?.textContent.includes("1/2");
   document.querySelector("#result").textContent=ok?"PASS":"FAIL "+sent.join(",");
 },300);
