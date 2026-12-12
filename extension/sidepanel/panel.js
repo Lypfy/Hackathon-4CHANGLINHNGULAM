@@ -59,7 +59,7 @@ async function api(path, body, timeoutMs = 20000) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `Lỗi máy chủ (${res.status})`);
+    throw new Error(err.error || err.detail || `Lỗi máy chủ (${res.status})`);
   }
   return res.json();
 }
@@ -128,7 +128,7 @@ function renderResult(result) {
 
   renderList("reasons-section", "reasons-list", result.reasons, (li, r) => {
     const title = document.createElement("strong");
-    title.textContent = r.title || r.code || "Dấu hiệu cần chú ý";
+    title.textContent = r.title || r.message || r.code || "Dấu hiệu cần chú ý";
     li.appendChild(title);
     if (r.evidence) {
       const ev = document.createElement("span");
@@ -283,7 +283,7 @@ async function sendManualAlert() {
   try {
     const sms = USE_MOCK
       ? { triggered: true, status: "sent", recipients: 1 }
-      : await api("/api/alert", { requestId: currentResult.requestId }, 12000);
+      : await api("/api/alert", { requestId: currentResult.requestId, confirmed: true }, 12000);
     renderSmsStatus(sms);
   } catch {
     renderSmsStatus({ status: "failed" });
