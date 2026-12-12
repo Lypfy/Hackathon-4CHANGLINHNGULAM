@@ -139,9 +139,23 @@ export async function describeQr(payload, ctx = {}) {
 
 /** @param {import("../utils/imageInput.js").ScanImage} image */
 export function scanQr(image) {
-  const { data, width, height } = image.bitmap;
-  const pixels = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
-  return jsQR(pixels, width, height)?.data;
+  const read = bitmap => {
+    const { data, width, height } = bitmap;
+    const pixels = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
+    return jsQR(pixels, width, height, { inversionAttempts: "attemptBoth" })?.data;
+  };
+  const direct = read(image.bitmap);
+  if (direct) return direct;
+  // A bounded second pass can improve thresholding for resized or colored codes.
+  const adjusted = new Jimp({
+    width: image.bitmap.width, height: image.bitmap.height,
+    data: Buffer.from(image.bitmap.data),
+  });
+  const scale = Math.min(1200 / Math.max(image.bitmap.width, image.bitmap.height),
+    Math.max(1, 600 / Math.min(image.bitmap.width, image.bitmap.height)));
+  adjusted.resize({ w: Math.max(1, Math.round(image.bitmap.width * scale)),
+    h: Math.max(1, Math.round(image.bitmap.height * scale)) }).greyscale().contrast(0.3);
+  return read(adjusted.bitmap);
 }
 
 export async function decodeVietQr(imageInput, ctx = {}) {
@@ -226,6 +240,7 @@ export async function decodeVietQr(imageInput, ctx = {}) {
     aliases,
     bin: parsed.bin,
     account: parsed.account,
+    recipientName: fields(payload)?.get("59")?.trim() || null,
     amount: parsed.amount,
     message: parsed.message,
   };

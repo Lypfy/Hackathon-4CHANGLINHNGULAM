@@ -389,7 +389,7 @@
     imageInFlight = true;
     activeImageRequest = item;
     const reqEpoch = chatEpoch;
-    const pendingBubble = showQrBubble(item.img, null);
+    const pendingBubble = showQrBubble(item.img, null, { automatic: true });
 
     sendRuntimeMessage(
       { type: "AUTOWATCH_ANALYZE_IMAGE", ...captured, commit: false },
@@ -412,7 +412,7 @@
             }
           }
         } else if (pendingBubble.isConnected) {
-          closeQrBubble();
+          closeQrBubble(item.img);
         }
         if (pendingImageQueue.length > 0) setTimeout(flushImageQueue, 400);
       },
@@ -426,7 +426,7 @@
     if (cached) {
       if (cached.qr?.found) {
         applyImageAnalysisDecoration(img, cached);
-        if (autoScanImagesEnabled) showQrBubble(img, cached);
+        if (autoScanImagesEnabled) showQrBubble(img, cached, { automatic: true });
         return;
       }
       if (cached.level === "GREEN") {
