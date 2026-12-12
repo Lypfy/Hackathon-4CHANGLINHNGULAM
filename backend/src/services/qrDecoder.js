@@ -176,6 +176,17 @@ export async function decodeVietQr(imageInput, ctx = {}) {
   if (!payload) return empty;
 
   const trimmed = payload.trim();
+  if (trimmed.startsWith("WIFI:")) {
+    const values = new Map();
+    for (const field of trimmed.slice(5).matchAll(/([A-Z]+):((?:\\.|[^;\\])*);/g)) {
+      values.set(field[1], field[2].replace(/\\(.)/g, "$1"));
+    }
+    return {
+      ...empty, found: true, payload,
+      wifi: { ssid: values.get("S") ?? "", password: values.get("P") ?? "", authentication: values.get("T") ?? "" },
+      reasons: [{ code: "QR_WIFI", severity: "info", message: "Mã QR chứa cấu hình kết nối Wi-Fi." }],
+    };
+  }
   if (/^https?:\/\//i.test(trimmed)) {
     return {
       ...empty,

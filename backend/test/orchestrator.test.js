@@ -226,7 +226,7 @@ test("QR fields reach the Side Panel API response with account masking", async (
   });
   assert.deepEqual(result.qr, {
     found: true, valid: true, bank: "Vietcombank", bin: "970436",
-    account: "****9012", amount: 0, message: "Thanh toan", url: null,
+    account: "****9012", accountFull: "123456789012", amount: 0, message: "Thanh toan", url: null, wifi: null,
   });
 });
 
