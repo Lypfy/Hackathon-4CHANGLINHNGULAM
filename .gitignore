@@ -4,8 +4,10 @@
 !.env.example
 .azure/
 
-# Next.js and Node.js
+# WXT, Next.js and Node.js
 node_modules/
+.wxt/
+.output/
 .next/
 out/
 *.tsbuildinfo

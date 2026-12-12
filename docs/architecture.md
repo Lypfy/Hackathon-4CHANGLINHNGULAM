@@ -14,7 +14,7 @@ Chrome Extension MV3
 
 | Thành phần | Lựa chọn cho bản thi |
 | --- | --- |
-| Chrome Extension | Manifest V3 và JavaScript thuần để nạp unpacked ngay, không cần bước build. Quét nhanh dùng `activeTab`. Tự theo dõi sẽ xin quyền theo từng website, dùng content script và `MutationObserver`. |
+| Chrome Extension | WXT tạo Manifest V3 và build extension. Popup dùng React + TypeScript + Tailwind CSS. Quét nhanh dùng `activeTab` và thực thi đoạn đọc phần văn bản được chọn khi người dùng bấm nút. Tự theo dõi sẽ xin quyền theo từng website, dùng content script TypeScript và `MutationObserver`. |
 | API | FastAPI và Pydantic. Giữ xác thực, giảm dữ liệu và giới hạn yêu cầu ở server trước khi mở API công khai. |
 | AI | Gemini 3.1 Flash-Lite qua FastAPI. Dùng kết quả có cấu trúc gồm mức rủi ro, lý do và hành động. Chỉ gọi cho ca cần phân tích sâu và giữ API key ở backend. |
 | Kho tri thức | Bắt đầu bằng kịch bản có nguồn, ngày và nhãn. Chỉ thêm ChromaDB khi nhóm cần truy xuất theo ngữ nghĩa và đã có tập dữ liệu đủ để đánh giá. |
