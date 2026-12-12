@@ -1,6 +1,6 @@
 import { readImage } from "../utils/imageInput.ts";
 import type { ScanResult } from "../types/scan.ts";
-import { readText } from "./ocrService.ts";
+import { readText } from "./ocrService.js";
 import { describeQr, scanQr } from "./qrDecoder.ts";
 import { assess } from "./scorer.ts";
 

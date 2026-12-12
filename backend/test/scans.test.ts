@@ -6,9 +6,9 @@ import { after, before, test } from "node:test";
 import { Jimp, loadFont } from "jimp";
 import { SANS_64_BLACK } from "jimp/fonts";
 
-import { createApp } from "../src/app.ts";
-import { describeQr } from "../src/services/qrDecoder.ts";
-import type { ScanResult } from "../src/types/scan.ts";
+import { createApp } from "../src/app.js";
+import { describeQr } from "../src/services/qrDecoder.js";
+import type { ScanResult } from "../src/types/scan.js";
 
 let server: Server;
 let baseUrl: string;

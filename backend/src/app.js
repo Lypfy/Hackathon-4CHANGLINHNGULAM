@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from "express";
-import scans from "./routes/analyze.ts";
+import scans from "./routes/analyze.js";
 
 export function createApp() {
   const app = express();
