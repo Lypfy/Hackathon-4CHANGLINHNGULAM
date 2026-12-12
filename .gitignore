@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+firebase-service-account.json
+*firebase-adminsdk*.json
+google-services.json
 
 # WXT and Node.js
 node_modules/

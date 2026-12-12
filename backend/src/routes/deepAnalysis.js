@@ -11,6 +11,8 @@ import { retrieve } from "../services/ragService.js";
 import { analyzeUrl } from "../services/urlAnalyzer.js";
 import { assess, score } from "../services/scorer.js";
 import { checkBlacklist, checkDbHealth, listScenarios, listTextRules, logCheck, logSms } from "../services/db.js";
+import { createAlertCoordinator } from "../services/alertCoordinator.js";
+import { isFcmConfigured, sendAlertPush } from "../services/fcmService.js";
 import { getAlertSmsStatus, sendAlertSms } from "../services/smsService.js";
 import { ImageScanError, readAnalysisImage } from "../utils/imageInput.js";
 import { getRequestMeta, saveRequestMeta } from "../utils/requestCache.js";
@@ -84,6 +86,8 @@ const services = {
   checkBlacklist,
   sendAlertSms,
   getAlertSmsStatus,
+  sendAlertPush,
+  isFcmConfigured,
   checkDbHealth,
   logCheck,
   logSms,
@@ -91,18 +95,36 @@ const services = {
 
 /** @typedef {{ id: number, level: 'RED'|'YELLOW'|'GREEN', confidence: number, scenarioId: string | null, redFlags: string[], advice: string[], summaryForElder: string }} BatchAiItem */
 
-/** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string}} [options] */
+/** @param {Partial<typeof services> & {apiKey?: string, extensionOrigin?: string, ackTimeoutMs?: number}} [options] */
 export function createDeepAnalysisRouter(options = {}) {
   const deps = { ...services, ...options };
   const { allowExtension, requireApiKey } = createExtensionAuth(options);
   const router = Router();
+  const alertCoordinator = createAlertCoordinator({
+    sendPush: deps.sendAlertPush,
+    sendSms: deps.sendAlertSms,
+    getSmsStatus: deps.getAlertSmsStatus,
+    logSms: deps.logSms,
+    ackTimeoutMs: options.ackTimeoutMs,
+  });
   /** @type {string[] | null} */
   let runtimeRecipients = null;
 
   const activeRecipients = () => runtimeRecipients ?? readEnvRecipients();
 
   router.all(
-    ["/health", "/analyze", "/analyze-batch", "/analyze-links", "/settings/recipients", "/alert", "/alert/:requestId"],
+    [
+      "/health",
+      "/analyze",
+      "/analyze-batch",
+      "/analyze-links",
+      "/settings/recipients",
+      "/devices/push-token",
+      "/alert",
+      "/alert/push",
+      "/alert/:requestId",
+      "/alert/:requestId/ack",
+    ],
     allowExtension,
   );
 
@@ -127,8 +149,22 @@ export function createDeepAnalysisRouter(options = {}) {
         activeRecipients().length > 0
           ? "online"
           : "offline",
+      fcm: deps.isFcmConfigured() ? "configured" : "disabled",
       db,
     });
+  });
+
+  router.post("/devices/push-token", requireApiKey, parseJson, (request, response) => {
+    const body = request.body;
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    const role = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "guardian";
+    const familyCode = typeof body?.familyCode === "string" ? body.familyCode.trim().slice(0, 16) : "";
+    const label = typeof body?.label === "string" ? body.label.trim().slice(0, 64) : "";
+    if (token.length < 10 || token.length > 512 || (role !== "guardian" && role !== "elder")) {
+      return response.status(400).json({ detail: "Token hoặc vai trò thiết bị không hợp lệ." });
+    }
+    const status = alertCoordinator.registerDeviceToken({ token, role, familyCode, label });
+    return response.set("Cache-Control", "no-store").json({ ok: true, ...status });
   });
 
   router.get("/settings/recipients", requireApiKey, (_request, response) => {
@@ -181,6 +217,7 @@ export function createDeepAnalysisRouter(options = {}) {
     const checkLogged = Promise.resolve().then(() => deps.logCheck(audit)).then(() => true, () => false);
     saveRequestMeta(result.requestId, {
       level: result.level,
+      headline: result.headline,
       scenarioName: result.scenario?.name ?? null,
       hash,
       checkLogged,
@@ -343,7 +380,8 @@ export function createDeepAnalysisRouter(options = {}) {
       !body ||
       typeof body.requestId !== "string" ||
       body.confirmed !== true ||
-      Object.keys(body).some(key => key !== "requestId" && key !== "confirmed")
+      (body.familyCode !== undefined && (typeof body.familyCode !== "string" || body.familyCode.length > 16)) ||
+      Object.keys(body).some(key => key !== "requestId" && key !== "confirmed" && key !== "familyCode")
     ) {
       return response.status(400).json({ detail: "Cần mã yêu cầu và xác nhận gửi." });
     }
@@ -351,23 +389,45 @@ export function createDeepAnalysisRouter(options = {}) {
     const meta = getRequestMeta(requestId);
     if (!meta) return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
 
-    const smsInput = {
+    const result = await alertCoordinator.triggerAlert({
       requestId,
       level: meta.level,
+      headline: meta.headline,
       scenarioName: meta.scenarioName,
       contentHash: meta.hash,
-      manual: true,
-      ...(runtimeRecipients ? { recipientsOverride: runtimeRecipients } : {}),
-    };
-    const result = await Promise.resolve()
-      .then(() => deps.sendAlertSms(smsInput))
-      .catch(() => ({ triggered: false, status: "failed", recipients: 0 }));
-    void meta.checkLogged
-      ?.then(async ok => {
-        if (ok) await deps.logSms({ requestId, maskedPhone: "****", status: result.status });
-      })
-      .catch(() => {});
+      familyCode: typeof body.familyCode === "string" ? body.familyCode : undefined,
+      recipientsOverride: runtimeRecipients ?? undefined,
+      checkLogged: meta.checkLogged,
+    });
     return response.set("Cache-Control", "no-store").json(result);
+  });
+
+  router.post("/alert/push", requireApiKey, parseJson, async (request, response) => {
+    const body = request.body;
+    const requestId = typeof body?.requestId === "string" ? body.requestId.trim() : "";
+    const familyCode = typeof body?.familyCode === "string" ? body.familyCode.trim().slice(0, 16) : undefined;
+    if (!requestId) {
+      return response.status(400).json({ detail: "Cần mã yêu cầu." });
+    }
+    const meta = getRequestMeta(requestId);
+    if (!meta) return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
+    const result = await alertCoordinator.triggerPushOnly({
+      requestId,
+      level: meta.level,
+      headline: meta.headline,
+      scenarioName: meta.scenarioName,
+      familyCode,
+    });
+    return response.set("Cache-Control", "no-store").json(result);
+  });
+
+  router.post("/alert/:requestId/ack", requireApiKey, (request, response) => {
+    const { requestId } = request.params;
+    const ack = alertCoordinator.acknowledgeAlert(requestId);
+    if (!ack.ok) {
+      return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
+    }
+    return response.set("Cache-Control", "no-store").json(ack);
   });
 
   router.get("/alert/:requestId", requireApiKey, async (request, response) => {
@@ -376,7 +436,7 @@ export function createDeepAnalysisRouter(options = {}) {
       return response.status(404).json({ detail: "Mã yêu cầu đã hết hạn hoặc không tồn tại." });
     }
     const result = await Promise.resolve()
-      .then(() => deps.getAlertSmsStatus(requestId))
+      .then(() => alertCoordinator.getAlertStatus(requestId))
       .catch(() => ({ status: "unknown" }));
     return response.set("Cache-Control", "no-store").json(result);
   });
