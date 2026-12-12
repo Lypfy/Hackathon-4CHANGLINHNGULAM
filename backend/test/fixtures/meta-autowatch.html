@@ -83,6 +83,40 @@ window.IntersectionObserver = class {
     assert(document.querySelector('.antiscam-qr-bubble')?.textContent.includes('example.org/verify'),'missing QR bubble');
     changeSettings({metaAutowatchEnabled:{newValue:false}},'local');
     assert(!document.querySelector('[data-famalert-ui]'),'disabled scanner left badges');
+    // Exercise an image-only incoming Messenger message through the real reader and queue.
+    const chatImage = document.createElement('img');
+    chatImage.src = qr.src;
+    chatImage.width = 100;
+    chatImage.height = 100;
+    chatImage.alt = 'Mở ảnh';
+    const attachment = document.createElement('div');
+    attachment.setAttribute('role','button');
+    attachment.appendChild(chatImage);
+    const message = document.createElement('div');
+    message.setAttribute('role','article');
+    message.setAttribute('data-message-direction','incoming');
+    message.appendChild(attachment);
+    const isolatedChat = document.createElement('div');
+    isolatedChat.setAttribute('role','log');
+    isolatedChat.setAttribute('aria-label','Tin nhắn trong cuộc trò chuyện với Người thử QR');
+    isolatedChat.appendChild(message);
+    for (const child of [...document.body.children]) {
+      if (!['SCRIPT','PRE'].includes(child.tagName)) child.remove();
+    }
+    document.body.prepend(isolatedChat);
+    if (!chatImage.complete || !chatImage.naturalWidth) await new Promise(done=>chatImage.onload=done);
+    assert(globalThis.metaReaders.readItem(message).images[0]===chatImage,'Messenger attachment must belong to incoming message');
+    pending.length=0;
+    calls.length=0;
+    changeSettings({metaAutowatchEnabled:{newValue:true}},'local');
+    await wait(400);
+    assert(calls.length===1 && calls[0].type==='AUTOWATCH_ANALYZE_IMAGE','image-only Messenger QR should be scanned');
+    pending.shift()({ok:true,result:{level:'GREEN',qr:{found:true,bank:'Vietcombank',accountFull:'123456789012'}}});
+    await wait(50);
+    assert(document.querySelector('.antiscam-qr-bubble')?.textContent.includes('Vietcombank'),'Messenger bank QR must open details automatically');
+    assert(getComputedStyle(chatImage).outlineColor==='rgb(22, 163, 74)' && getComputedStyle(chatImage).outlineWidth==='2px','Messenger QR image must have its own green outline');
+    [...message.querySelectorAll('button')].find(button=>button.textContent==='Ẩn kết quả').click();
+    assert(!chatImage.style.outline,'hiding image result must restore the original outline');
     report.textContent='PASS readers, batch selection, stale reply, settings';
   } catch (e) {report.textContent='FAIL '+e.message;}
 })();

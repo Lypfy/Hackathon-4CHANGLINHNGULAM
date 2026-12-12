@@ -8,6 +8,7 @@
   const ownerOf = el => el.closest(structuralOwner) || el.closest(story);
   const blocked = '[data-famalert-ui], [contenteditable="true"], [role="textbox"], [aria-hidden="true"], [hidden], script, style';
   const attachments = 'a[href*="/photo/"] img, a[href*="/photo.php"] img, a[href*="/photos/"] img, [data-testid="message_attachment"] img';
+  const chatPhoto = '[role="button"][aria-label="Mở ảnh"], [role="button"][aria-label="Open photo"], [role="button"][aria-label="Open image"], button[aria-label="Mở ảnh"], button[aria-label="Open photo"], button[aria-label="Open image"]';
   const owned = (root, selector) => [...root.querySelectorAll(selector)].filter(el =>
     ownerOf(el) === root && !el.closest(blocked) && el.getClientRects().length);
   function facebook(root) {
@@ -58,11 +59,17 @@
         if (link && /^https?:$/.test(link.protocol)) links.add(link.href);
       }
     }
-    const images = owned(root, attachments).filter(img => {
+    const imageSelector = item.kind === 'message'
+      ? attachments + ', ' + chatPhoto.split(', ').map(selector => selector + ' img').join(', ') +
+        ', img[alt="Mở ảnh"], img[alt="Open photo"], img[alt="Open image"]'
+      : attachments;
+    const images = owned(root, imageSelector).filter(img => {
       if (getComputedStyle(img).visibility !== 'visible') return false;
       if (img.closest('header, h2, h3, [role="heading"], [data-visualcompletion="ignore-dynamic"]')) return false;
       if (/avatar|profile picture|ảnh đại diện|emoji|sticker/i.test(img.alt)) return false;
       return img.matches('[data-visualcompletion="media-vc-image"]') ||
+        (item.kind === 'message' && Boolean(img.closest(chatPhoto))) ||
+        (item.kind === 'message' && /^(Mở ảnh|Open photo|Open image)$/.test(img.alt) && Boolean(img.closest('[role="button"],button'))) ||
         Boolean(img.closest('[data-testid="message_attachment"]')) ||
         item.bodies.some(body => body.contains(img));
     });

@@ -77,16 +77,18 @@
     rec.highlights = [];
   }
   function highlightMessage(rec, level) {
-    if (rec.image) return;
     const candidates = readItem(rec.root)?.textTargets || [];
-    const targets = candidates.filter(target => !candidates.some(other => other !== target && other.contains(target)));
+    const targets = rec.image ? [rec.target]
+      : candidates.filter(target => !candidates.some(other => other !== target && other.contains(target)));
     const colors = level === 'GREEN'
       ? {background:'#f0fdf4', color:'#166534', outline:'2px solid #16a34a'}
       : level === 'RED'
       ? {background:'#fef2f2', color:'#7f1d1d', outline:'2px solid #b91c1c'}
       : {background:'#fffbeb', color:'#78350f', outline:'2px solid #b45309'};
-    const styles = {'background-color':colors.background, color:colors.color, display:'block',
-      outline:colors.outline, 'outline-offset':'2px', 'border-radius':'8px', padding:'6px 10px'};
+    const styles = rec.image
+      ? {outline:colors.outline, 'outline-offset':'-2px', 'border-radius':'8px'}
+      : {'background-color':colors.background, color:colors.color, display:'block',
+        outline:colors.outline, 'outline-offset':'2px', 'border-radius':'8px', padding:'6px 10px'};
     rec.highlights = targets.map(target => {
       const properties = Object.keys(styles).map(property =>
         [property,target.style.getPropertyValue(property),target.style.getPropertyPriority(property)]);
@@ -171,6 +173,10 @@
       rec.highlights[rec.highlights.length - 1].target.appendChild(bar);
     }
     else rec.root.appendChild(bar);
+    if (rec.image && rec.kind === 'message' && result?.qr?.found) {
+      openImage = rec;
+      showQrBubble(rec.target,result,{automatic:true});
+    }
   }
   function analysisExcerpt(text) {
     if (text.length <= 2000) return text;
