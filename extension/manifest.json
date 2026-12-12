@@ -37,7 +37,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.facebook.com/*", "https://facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"],
+      "matches": ["https://www.facebook.com/*", "https://facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"],
       "js": ["content/autowatchShared.js", "content/metaReaders.js", "content/metaAutowatch.js"],
       "run_at": "document_idle"
     }
