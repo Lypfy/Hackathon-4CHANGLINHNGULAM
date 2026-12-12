@@ -10,7 +10,6 @@
   <header class="app-header">
     <div class="title-row">
       <h1 class="app-title">AntiScam</h1>
-      <span id="mock-badge" class="badge-mock" hidden>Chế độ thử nghiệm</span>
     </div>
 
     <div class="status-row" aria-label="Trạng thái hệ thống">
@@ -44,7 +43,7 @@
       <div class="action-row">
         <label class="btn btn-secondary file-btn" for="image-file-input">
           Chọn ảnh từ máy
-          <input id="image-file-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          <input id="image-file-input" type="file" accept="image/png,image/jpeg" hidden />
         </label>
         <button id="analyze-btn" type="button" class="btn btn-primary">Kiểm tra ngay</button>
       </div>
@@ -91,6 +90,19 @@
     </section>
   </main>
 
+  <dialog id="alert-confirmation" aria-labelledby="alert-confirmation-title">
+    <form method="dialog">
+      <h2 id="alert-confirmation-title">Xác nhận báo người thân</h2>
+      <p id="alert-confirmation-summary"></p>
+      <p>Hệ thống gửi SMS theo mẫu tới người thân đã cấu hình.</p>
+      <div class="confirmation-actions">
+        <button class="btn btn-secondary" value="cancel" autofocus>Quay lại</button>
+        <button class="btn btn-alert" value="send">Xác nhận gửi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="../api-config.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

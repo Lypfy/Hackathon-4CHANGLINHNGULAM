@@ -1,10 +1,14 @@
 // @ts-check
-import { readImage } from "../utils/imageInput.js";
+import { randomUUID } from "node:crypto";
+import { readAnalysisImage, readImage } from "../utils/imageInput.js";
+import { extractPhonesAndAccounts, extractUrls } from "../utils/textExtract.js";
 import { readText } from "./ocrService.js";
-import { describeQr, scanQr } from "./qrDecoder.js";
-import { assess } from "./scorer.js";
+import { checkQrMismatch, decodeVietQr, describeQr, scanQr } from "./qrDecoder.js";
+import { assess, score } from "./scorer.js";
 import { retrieve } from "./ragService.js";
 import { analyzeWithAi } from "./aiService.js";
+import { analyzeUrl } from "./urlAnalyzer.js";
+import { checkBlacklist } from "./db.js";
 
 /** @typedef {import('../types/scan.js').ScanResult} ScanResult */
 /** @typedef {NonNullable<Parameters<typeof analyzeWithAi>[0]> & { qr?: { payload: string } }} DeepInput */
@@ -76,4 +80,169 @@ export async function assessImage(buffer, mimeType, { deep = false } = {}) {
     action: result.risk === "red" ? result.action : "Kiểm tra lại nội dung ảnh và xác minh qua kênh chính thức.",
   };
   return deep ? assessDeep({ imageBase64, ocrText: text }, baseline) : baseline;
+}
+
+const analysisServices = { analyzeUrl, readText, decodeVietQr, retrieve, analyzeWithAi, checkBlacklist };
+/** @typedef {import('../types/analysis.js').Coverage} Coverage */
+/** @typedef {import('../types/analysis.js').Reason} Reason */
+/** @typedef {import('../types/analysis.js').BlacklistHit} BlacklistHit */
+
+/**
+ * @template T
+ * @param {()=>Promise<T>} work
+ * @param {number} limit
+ * @returns {Promise<T>}
+ */
+async function deadline(work, limit) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  try {
+    /** @type {Promise<never>} */
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Analysis deadline exceeded")), limit);
+    });
+    return await Promise.race([Promise.resolve().then(work), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** @param {string | undefined} value */
+function httpUrl(value) {
+  const url = value ? URL.parse(value.trim()) : null;
+  if (!url || !["http:", "https:"].includes(url.protocol)) return null;
+  url.hash = "";
+  return url;
+}
+
+/**
+ * @param {import('../types/analysis.js').AnalyzeInput & {image?: import('../utils/imageInput.js').ScanImage}} input
+ * @param {Partial<typeof analysisServices>} [deps]
+ * @returns {Promise<import('../types/analysis.js').AnalysisResult>}
+ */
+export async function runAnalysis(input, deps = {}) {
+  const services = { ...analysisServices, ...deps };
+  const { source, imageBase64 } = input;
+  const suppliedUrl = httpUrl(input.url)?.href;
+  const text = [input.text?.trim(), suppliedUrl].filter(Boolean).join("\n");
+  const image = input.image ?? (imageBase64 ? await readAnalysisImage(imageBase64) : undefined);
+  /** @type {Coverage} */
+  const coverage = { ai: "skipped", url: "skipped", qr: "skipped", ocr: "skipped", rag: "skipped", blacklist: "skipped" };
+  /** @type {Set<string>} */
+  const checkedUrls = new Set();
+  /** @type {Awaited<ReturnType<typeof analyzeUrl>>[]} */
+  const urlReports = [];
+
+  /**
+   * @template T
+   * @param {keyof Coverage} stage
+   * @param {()=>Promise<T>} work
+   * @param {number} limit
+   */
+  async function observe(stage, work, limit) {
+    try {
+      const value = await deadline(work, limit);
+      if (coverage[stage] !== "error") coverage[stage] = "ok";
+      return value;
+    } catch {
+      coverage[stage] = "error";
+      return undefined;
+    }
+  }
+
+  /** @param {(string | undefined)[]} candidates */
+  async function checkUrls(candidates) {
+    const reports = await Promise.all(candidates.flatMap(candidate => {
+      const url = httpUrl(candidate);
+      if (!url || checkedUrls.has(url.href) || checkedUrls.size >= 3) return [];
+      checkedUrls.add(url.href);
+      return [observe("url", () => services.analyzeUrl(url.href), 3500)];
+    }));
+    for (const report of reports) if (report) urlReports.push(report);
+  }
+
+  const [, ocrResult, qrReport] = await Promise.all([
+    checkUrls([suppliedUrl, ...extractUrls(input.text ?? "")]),
+    image && observe("ocr", () => services.readText(image), 8000),
+    image && observe("qr", () => services.decodeVietQr(image), 4000),
+  ]);
+  const ocrText = ocrResult?.trim() ?? "";
+  const query = [text, ocrText, qrReport?.qrUrl].filter(Boolean).join("\n").slice(0, 8000);
+  /** @type {{id: string | number, title: string, source: string, url: string}[]} */
+  const docs = query ? await observe("rag", () => services.retrieve(query, 3), 6000) ?? [] : [];
+  const aiReport = await observe("ai", () => services.analyzeWithAi({
+    text,
+    imageBase64,
+    ocrText,
+    qr: qrReport?.found ? {
+      url: qrReport.qrUrl, bank: qrReport.bank, account: qrReport.account, amount: qrReport.amount,
+    } : null,
+    docs,
+  }), 15500);
+
+  await checkUrls([qrReport?.qrUrl ?? undefined, ...extractUrls(ocrText), ...(aiReport?.extracted?.urls ?? [])]);
+  const fields = extractPhonesAndAccounts([text, ocrText, ...(aiReport?.extracted?.phones ?? [])].join("\n"));
+  const accounts = [...fields.accounts, ...(aiReport?.extracted?.bankAccounts ?? []).map(item => item.account)];
+  const domains = [...new Set([
+    ...urlReports.flatMap(report => report.domain ? [report.domain] : []),
+    ...[...checkedUrls].map(url => new URL(url).hostname.replace(/\.$/, "")),
+  ])];
+  /** @type {BlacklistHit[]} */
+  let blacklistHits = [];
+  if (domains.length || fields.phones.length || accounts.length || qrReport?.account) {
+    const hits = await observe("blacklist", () => services.checkBlacklist({
+      domains,
+      phones: fields.phones,
+      accounts: qrReport?.account ? [...accounts, qrReport.account] : accounts,
+    }), 2500) ?? [];
+    blacklistHits = hits.flatMap(({type, value}) => (
+      type === "domain" || type === "phone" || type === "account" ? [{type, value}] : []
+    ));
+  }
+
+  /** @type {Reason[]} */
+  const localReasons = [];
+  const local = assess([input.text, ocrText].filter(Boolean).join("\n"));
+  local.signals.forEach((message, index) => localReasons.push({
+    code: `TEXT_RULE_${index + 1}`,
+    severity: local.risk === "red" ? "critical" : "warning",
+    message,
+  }));
+  if (image && !ocrText && !qrReport?.found) {
+    localReasons.push({ code: "IMAGE_UNREADABLE", severity: "warning", message: "Chưa đọc được chữ hoặc mã QR trong ảnh." });
+  }
+  /** @type {Reason[]} */
+  const qrReasons = qrReport?.found ? [
+    ...(/** @type {Reason[]} */ (qrReport.reasons)).map(({code, severity, message}) => ({code, severity, message})),
+    ...(/** @type {Reason[]} */ (checkQrMismatch(qrReport, {
+      accounts,
+      banks: (aiReport?.extracted?.bankAccounts ?? []).map(item => item.bank),
+      amounts: aiReport?.extracted?.amounts ?? [],
+    }))).map(({code, severity}) => ({
+      code, severity, message: "Thông tin trong nội dung kiểm tra không khớp với mã VietQR.",
+    })),
+  ] : [];
+  const scored = score({
+    source, coverage, aiReport, blacklistHits,
+    urlReports: [...urlReports, { reasons: localReasons }],
+    qrReport: { reasons: qrReasons },
+  });
+  const usedIds = new Set(aiReport?.usedDocIds ?? []);
+  const citations = docs.filter(doc => usedIds.has(Number(String(doc.id).replace(/^KB/i, ""))) && httpUrl(doc.url))
+    .map(({ title, source, url }) => ({ title, source, url }));
+  return {
+    ...scored,
+    requestId: randomUUID(),
+    mode: "live",
+    source,
+    coverage,
+    citations,
+    qr: qrReport?.found ? {
+      found: true,
+      valid: Boolean(qrReport.valid),
+      bank: qrReport.bank ?? qrReport.bin ?? null,
+      account: qrReport.account ? `****${qrReport.account.length > 4 ? qrReport.account.slice(-4) : ""}` : null,
+      amount: qrReport.amount ?? null,
+    } : null,
+  };
 }

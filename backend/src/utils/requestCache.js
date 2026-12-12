@@ -1,7 +1,7 @@
 // @ts-check
 const ttlMs = 30 * 60 * 1000;
 
-/** @typedef {{ level: string, scenarioName: string | null, hash: string }} RequestMeta */
+/** @typedef {{ level: string, scenarioName: string | null, hash: string, checkLogged?: Promise<boolean> }} RequestMeta */
 /** @type {Map<string, { meta: RequestMeta, expiresAt: number }>} */
 const entries = new Map();
 

@@ -39,3 +39,18 @@ export async function readImage(buffer, mimeType) {
     throw new ImageScanError(422, "Ảnh không đọc được hoặc đã bị hỏng.");
   }
 }
+
+/** @param {unknown} data */
+export async function readAnalysisImage(data) {
+  const match = typeof data === "string" &&
+    /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
+  if (!match) throw new ImageScanError(400, "Cần ảnh PNG hoặc JPEG dạng data URI.");
+  const [, mimeType, base64] = match;
+  if (base64.length > Math.ceil(5 * 1024 * 1024 / 3) * 4) {
+    throw new ImageScanError(400, "Ảnh vượt quá 5 MB.");
+  }
+  const buffer = Buffer.from(base64, "base64");
+  if (buffer.length > 5 * 1024 * 1024) throw new ImageScanError(400, "Ảnh vượt quá 5 MB.");
+  if (buffer.toString("base64") !== base64) throw new ImageScanError(400, "Base64 không hợp lệ.");
+  return readImage(buffer, mimeType);
+}

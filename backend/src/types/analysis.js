@@ -25,7 +25,8 @@
 /**
  * @typedef {object} AnalysisResult
  * @property {string} requestId
- * @property {'mock'} mode
+ * @property {'live'} mode
+ * @property {AnalyzeInput["source"]} source
  * @property {Level} level
  * @property {string} headline
  * @property {Reason[]} reasons
@@ -34,6 +35,6 @@
  * @property {string} speechText
  * @property {Coverage} coverage
  * @property {{ title: string, source: string, url: string }[]} citations
- * @property {null} qr
+ * @property {{ found: true, valid: boolean, bank: string | null, account: string | null, amount: number | null } | null} qr
  */
 export {};

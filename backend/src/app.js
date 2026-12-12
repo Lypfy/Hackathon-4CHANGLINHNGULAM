@@ -2,15 +2,16 @@
 import express from "express";
 import scans from "./routes/analyze.js";
 
-import deepAnalysis from "./routes/deepAnalysis.js";
+import { createDeepAnalysisRouter } from "./routes/deepAnalysis.js";
 
-export function createApp() {
+/** @param {Parameters<typeof createDeepAnalysisRouter>[0]} [analysisOptions] */
+export function createApp(analysisOptions) {
   const app = express();
   app.disable("x-powered-by");
 
   app.get("/health", (_request, response) => response.json({ status: "ok" }));
   app.use("/api/v1/scans", scans);
-  app.use("/api", deepAnalysis);
+  app.use("/api", createDeepAnalysisRouter(analysisOptions));
 
   app.use((_request, response) => response.status(404).json({ detail: "Không tìm thấy API." }));
   /** @type {import("express").ErrorRequestHandler} */
