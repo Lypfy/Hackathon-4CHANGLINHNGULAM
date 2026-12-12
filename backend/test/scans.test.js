@@ -69,6 +69,21 @@ test("scan rejects invalid origins, invalid JSON and excessive input", async () 
   }
 });
 
+test("deep scan keeps the local result when Gemini is unavailable", async () => {
+  const key = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const response = await scan(JSON.stringify({ text: "Gửi OTP ngay lập tức", mode: "deep" }));
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.risk, "red");
+    assert.equal(result.aiReport, null);
+    assert.deepEqual(result.coverage, { rag: "error", ai: "error" });
+  } finally {
+    if (key !== undefined) process.env.GEMINI_API_KEY = key;
+  }
+});
+
 function scanImage(body, type = "image/png") {
   return fetch(`${baseUrl}/api/v1/scans/image`, {
     method: "POST",

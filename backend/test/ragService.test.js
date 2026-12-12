@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { createHash, randomUUID } from 'node:crypto';
+import sql from 'mssql';
 import * as rag from '../src/services/ragService.js';
+import { getPool, checkDbHealth, checkBlacklist, logCheck, logSms } from '../src/services/db.js';
 
 const embedding = [1, ...Array(767).fill(0)];
 function service(dependencies) {
@@ -50,22 +53,26 @@ test('embedText uses one five-second deadline for a Gemini request', async t => 
   const deadline = t.mock.method(AbortSignal, 'timeout', () => signal);
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
     assert.equal(options.signal, signal);
+    assert.equal(JSON.parse(options.body).taskType, 'RETRIEVAL_DOCUMENT');
     return Response.json({ embedding: { values: embedding } });
   });
   assert.equal(typeof rag.embedText, 'function');
-  assert.deepEqual(await rag.embedText('Câu hỏi mẫu'), embedding);
+  assert.deepEqual(await rag.embedText('Tài liệu mẫu', 'RETRIEVAL_DOCUMENT'), embedding);
   assert.deepEqual(deadline.mock.calls.map(call => call.arguments), [[5000]]);
 });
 
 test('retrieve returns scenarioId and source evidence needed by its caller', async () => {
   const instance = service({
     embedQuery: async () => embedding,
-    queryDocuments: async () => [{
-      id: 'KB001', scenarioId: 'SC001', title: 'Cảnh báo giả danh',
-      source: 'Bộ Công an', url: 'https://bocongan.gov.vn/', content: 'Không chuyển tiền.', distance: 0.1,
-    }],
+    queryDocuments: async (_embedding, k) => {
+      assert.equal(k, 5);
+      return [{
+        id: 'KB001', scenarioId: 'SC001', title: 'Cảnh báo giả danh',
+        source: 'Bộ Công an', url: 'https://bocongan.gov.vn/', content: 'Không chuyển tiền.', distance: 0.1,
+      }];
+    },
   });
-  assert.deepEqual(await instance.retrieve('Giả công an'), [{
+  assert.deepEqual(await instance.retrieve('Giả công an', 5), [{
     id: 'KB001', scenarioId: 'SC001', title: 'Cảnh báo giả danh',
     source: 'Bộ Công an', url: 'https://bocongan.gov.vn/', content: 'Không chuyển tiền.', distance: 0.1,
   }]);
@@ -101,6 +108,36 @@ const questions = [
 const hasDatabase = Boolean(process.env.SQL_CONNECTION_STRING || process.env.SQLSERVER_CONNECTION_STRING ||
   (process.env.DB_SERVER && process.env.DB_DATABASE && process.env.DB_USER && process.env.DB_PASSWORD));
 const integrationEnabled = hasDatabase && Boolean(process.env.GEMINI_API_KEY);
+
+test('DB logging rejects raw phone numbers and invalid content hashes', async () => {
+  await assert.rejects(logSms({ maskedPhone: '0901234567' }), /maskedPhone/);
+  await assert.rejects(logCheck({ contentHash: 'raw message' }), /SHA-256/);
+  assert.deepEqual(await checkBlacklist({}), []);
+});
+
+test('integration: DB health, blacklist lookup, and both log writes', { skip: !hasDatabase }, async t => {
+  assert.equal(await checkDbHealth(), 'ok');
+  const hits = await checkBlacklist({ domains: [' BCAVNEID.COM. '] });
+  assert.ok(hits.some(hit => hit.type === 'domain' && hit.value === 'bcavneid.com'));
+
+  const pool = await getPool();
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  t.mock.method(pool, 'request', () => new sql.Request(transaction));
+  try {
+    const requestId = randomUUID();
+    const contentHash = createHash('sha256').update('synthetic backend test').digest('hex');
+    await logCheck({ requestId, source: 'test', level: 'YELLOW', scenarioId: 'SC001', contentHash });
+    await logSms({ requestId, maskedPhone: '******1234', status: 'pending' });
+    const result = await new sql.Request(transaction).input('id', sql.VarChar(64), requestId).query(`
+      SELECT c.content_hash, s.masked_phone FROM dbo.check_logs AS c
+      JOIN dbo.sms_logs AS s ON s.request_id = c.request_id WHERE c.request_id = @id;
+    `);
+    assert.deepEqual(result.recordset, [{ content_hash: contentHash, masked_phone: '******1234' }]);
+  } finally {
+    await transaction.rollback();
+  }
+});
 
 after(async () => {
   if (typeof rag.close === 'function') await rag.close();

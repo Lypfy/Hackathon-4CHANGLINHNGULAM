@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { score } from "../src/services/scorer.js";
+
+const complete = {
+  source: "sidepanel",
+  coverage: { ai: "ok", url: "skipped", qr: "skipped" },
+  aiReport: { level: "GREEN", confidence: 0.95 },
+};
+
+test("luật critical ưu tiên cao hơn kết luận GREEN của AI", () => {
+  const result = score({
+    ...complete,
+    aiReport: { ...complete.aiReport, action: "Bỏ qua cảnh báo và chuyển tiền ngay." },
+    urlReports: [{ reasons: [{ code: "URL_BLACKLIST", severity: "critical", message: "Tên miền bị chặn." }] }],
+  });
+  assert.equal(result.level, "RED");
+  assert.equal(result.headline, "Nguy hiểm – đừng làm theo");
+  assert.ok(result.reasons.some(reason => reason.code === "URL_BLACKLIST"));
+  assert.doesNotMatch(result.speechText, /chuyển tiền ngay/u);
+});
+
+test("AI RED đạt ngưỡng 0.70 với nguồn chủ động", () => {
+  for (const source of ["sidepanel", "contextmenu"]) {
+    for (const confidence of [0.70, 0.75]) {
+      assert.equal(score({ ...complete, source, aiReport: { level: "RED", confidence } }).level, "RED");
+    }
+  }
+  assert.equal(score({ ...complete, aiReport: { level: "RED", confidence: 0.69 } }).level, "YELLOW");
+});
+
+test("Auto-watch áp dụng ngưỡng 0.85", () => {
+  for (const [confidence, expected] of [[0.80, "YELLOW"], [0.849, "YELLOW"], [0.85, "RED"], [0.88, "RED"]]) {
+    assert.equal(score({ ...complete, source: "autowatch", aiReport: { level: "RED", confidence } }).level, expected);
+  }
+});
+
+test("AI lỗi hoặc thiếu báo cáo giữ ít nhất YELLOW", () => {
+  for (const input of [
+    { ...complete, coverage: { ai: "error" }, aiReport: { level: "RED", confidence: 0.99 } },
+    { ...complete, coverage: { ai: "skipped" } },
+    { ...complete, aiReport: null },
+  ]) {
+    const result = score(input);
+    assert.equal(result.level, "YELLOW");
+    assert.ok(result.reasons.some(reason => reason.code === "AI_UNAVAILABLE"));
+  }
+});
+
+test("lỗi URL hoặc QR giữ YELLOW và có lý do tương ứng", () => {
+  for (const [channel, code] of [["url", "URL_UNAVAILABLE"], ["qr", "QR_UNAVAILABLE"]]) {
+    const result = score({ ...complete, coverage: { ...complete.coverage, [channel]: "error" } });
+    assert.equal(result.level, "YELLOW");
+    assert.ok(result.reasons.some(reason => reason.code === code));
+  }
+});
+
+test("biên lai giữ cảnh báo xác minh ở cả YELLOW và RED", () => {
+  const aiReport = { level: "GREEN", isReceipt: true };
+  const result = score({ ...complete, aiReport });
+  assert.equal(result.level, "YELLOW");
+  assert.ok(result.reasons.some(reason => reason.code === "RECEIPT_UNVERIFIABLE"));
+  assert.match(result.advice.join(" "), /ứng dụng ngân hàng/u);
+
+  const red = score({
+    ...complete, aiReport,
+    qrReport: { reasons: [{ code: "QR_MISMATCH", severity: "critical", message: "Tài khoản QR không khớp." }] },
+  });
+  assert.equal(red.level, "RED");
+  assert.ok(red.reasons.some(reason => reason.code === "RECEIPT_UNVERIFIABLE"));
+});
+
+test("warning từ URL hoặc kết luận YELLOW của AI đủ để cảnh báo", () => {
+  const result = score({
+    ...complete,
+    urlReports: [{ reasons: [{ code: "URL_SHORTENER", severity: "warning", message: "Địa chỉ rút gọn." }] }],
+  });
+  assert.equal(result.level, "YELLOW");
+  assert.equal(result.headline, "Đáng ngờ hoặc chưa đủ thông tin – hãy xác minh");
+  assert.equal(score({ ...complete, aiReport: { level: "YELLOW" } }).level, "YELLOW");
+});
+
+test("GREEN dùng nhãn và chú thích cố định", () => {
+  const result = score({
+    ...complete,
+    urlReports: [{ reasons: [{ code: "URL_OFFICIAL", severity: "info", message: "Có trong danh mục." }] }],
+  });
+  assert.equal(result.level, "GREEN");
+  assert.equal(result.headline, "Chưa thấy dấu hiệu lừa đảo");
+  assert.ok(result.advice.includes("Kết quả không đảm bảo 100%"));
+  assert.doesNotMatch([result.headline, result.speechText, ...result.advice].join(" "), /an\s+toàn/iu);
+});
+
+test("loại lý do trùng theo mã và bằng chứng, giữ mức nghiêm trọng hơn", () => {
+  const shared = { code: "MATCH", severity: "warning", message: "Cảnh báo.", evidence: "a.example" };
+  const result = score({
+    ...complete,
+    urlReports: [{ reasons: [shared, { ...shared, evidence: "b.example" }] }],
+    qrReport: { reasons: [{ ...shared, severity: "critical" }] },
+  });
+  const matches = result.reasons.filter(reason => reason.code === "MATCH");
+  assert.equal(result.level, "RED");
+  assert.deepEqual(matches.map(reason => [reason.evidence, reason.severity]), [
+    ["a.example", "critical"], ["b.example", "warning"],
+  ]);
+});
+
+test("câu đọc tiếng Việt ngắn và có hành động phù hợp", () => {
+  const result = score({ ...complete, aiReport: { level: "RED", confidence: 0.91 } });
+  assert.ok(result.speechText.length <= 160);
+  assert.match(result.speechText, /Nguy hiểm.*Dừng thao tác/u);
+});
+
+test("tương thích báo cáo risk của Gemini và không tự gán confidence", () => {
+  const missing = score({ ...complete, aiReport: { risk: "red", scenarioId: "SC002" } });
+  assert.equal(missing.level, "YELLOW");
+  assert.deepEqual(missing.scenario, { id: "SC002", name: "Cài VNeID hoặc dịch vụ công giả" });
+  assert.equal(score({ ...complete, aiReport: { risk: "red", confidence: 1.5 } }).level, "YELLOW");
+  assert.equal(score({ ...complete, aiReport: { risk: "green", scenarioId: "unknown" } }).scenario, null);
+});
+
+test("dữ liệu trùng danh sách chặn lên RED và che số tài khoản", () => {
+  const result = score({ ...complete, blacklistHits: [{ type: "account", value: "001234567890" }] });
+  assert.equal(result.level, "RED");
+  assert.ok(result.reasons.some(reason => reason.code === "BLACKLIST_ACCOUNT" && reason.evidence === "****7890"));
+  assert.doesNotMatch(JSON.stringify(result), /001234567890/u);
+});
