@@ -61,7 +61,8 @@
     }
   });
   function drop(rec) {
-    if (openImage === rec) { closeQrBubble(); openImage = null; }
+    if (rec.image) closeQrBubble(rec.target);
+    if (openImage === rec) openImage = null;
     rec.bar?.remove();
     restoreHighlight(rec);
     records.delete(rec.target);
@@ -144,7 +145,12 @@
       if (rec.image) button(result.qr?.found ? 'Thông tin QR' : 'Kết quả phân tích ảnh',() => {
         openImage = rec; showQrBubble(rec.target,result);
       });
-      button(result.level === 'GREEN' ? 'Ẩn kết quả' : 'Tắt cảnh báo',() => { bar.remove(); restoreHighlight(rec); if (openImage === rec) {closeQrBubble();openImage=null;} });
+      button(result.level === 'GREEN' ? 'Ẩn kết quả' : 'Tắt cảnh báo',() => {
+        bar.remove();
+        restoreHighlight(rec);
+        if (rec.image) closeQrBubble(rec.target);
+        if (openImage === rec) openImage=null;
+      });
     }
     rec.bar = bar;
     if (rec.image) (rec.target.closest('a') || rec.target).after(bar);

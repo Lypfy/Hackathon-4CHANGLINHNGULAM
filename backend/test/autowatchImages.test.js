@@ -87,7 +87,7 @@ function createHarness() {
     autowatchEnabled = true;
     autoScanImagesEnabled = true;
     globalThis.audit = {
-      inspectSingleImage, closeQrBubble, startObserver,
+      inspectSingleImage, closeQrBubble, startObserver, showQrBubble,
       disableImages() { autoScanImagesEnabled = false; refreshImagesForModeChange(); }
     };
   })();`), context);
@@ -210,6 +210,7 @@ test("QR images retain their own heading and QR details", () => {
   assert.match(h.body.textContent, /Thông tin mã QR/);
   assert.match(h.body.textContent, /Vietcombank/);
   assert.doesNotMatch(h.body.textContent, /Kết quả phân tích ảnh/);
+  assert.match(h.body.textContent, /Tài khoản ngân hàng/);
 });
 
 test("an automatically captured QR image decodes through the real backend pipeline into the bubble", async () => {
@@ -230,6 +231,9 @@ test("an automatically captured QR image decodes through the real backend pipeli
   assert.equal(result.qr.url, "https://example.com/verify");
   request.callback({ ok: true, result });
   assert.match(h.body.textContent, /https:\/\/example.com\/verify/);
+  assert.match(h.body.textContent, /Loại mã QR:.*Đường link/);
+  assert.match(h.body.textContent, /Khuyến nghị/);
+  assert.doesNotMatch(h.body.textContent, /Kịch bản|Nhận định|Lý do|Tuổi tên miền/);
 });
 
 test("background image conversion preserves QR resolution and uses PNG within the size limit", async () => {
@@ -272,23 +276,68 @@ test("QR bubble shows the backend risk level with matching color", () => {
     const badge = bubble.children.find(child => child.className === "antiscam-qr-status");
     assert.equal(badge.textContent, text);
     assert.equal(bubble.style.borderColor, border);
-    if (level === "GREEN") assert.match(bubble.textContent, /Kết quả không đảm bảo 100%/);
+    if (level === "GREEN") assert.match(bubble.textContent, /Khuyến nghị/);
   }
 });
 
-test("scrolling out during scanning keeps results available when the image returns", () => {
+test("scrolling out during scanning keeps the bubble visible until closed", () => {
   const h = createHarness();
   h.inspectSingleImage(h.img);
   h.img.rect = { top: -400, bottom: -100, left: 20, right: 200 };
   h.scroll();
   assert.equal(h.body.children.length, 1);
-  assert.equal(h.body.children[0].style.display, "none");
+  assert.equal(h.body.children[0].style.display, "block");
   h.analysisRequests()[0].callback({ ok: true, result });
   assert.match(h.body.textContent, /1049840057/);
-  assert.equal(h.body.children[0].style.display, "none");
+  assert.equal(h.body.children[0].style.display, "block");
   h.img.rect = { top: 50, bottom: 300, left: 20, right: 200 };
   h.scroll();
   assert.equal(h.body.children[0].style.display, "block");
+});
+
+test("background scans and detached images do not close the result being read", () => {
+  const h = createHarness();
+  h.inspectSingleImage(h.img);
+  h.analysisRequests()[0].callback({ ok:true, result });
+  const bubble = h.body.children[0];
+  const top = bubble.style.top;
+  const otherImage = Object.create(h.img);
+  h.showQrBubble(otherImage, {level:"GREEN",qr:{found:true,url:"https://example.org/other"}}, {automatic:true});
+  assert.equal(h.body.children.length,2);
+  assert.match(h.body.textContent,/https:\/\/example.org\/other/);
+  assert.equal(h.body.children[0], bubble);
+  assert.match(h.body.textContent,/1049840057/);
+  h.img.isConnected = false;
+  h.scroll();
+  assert.equal(h.body.children[0], bubble);
+  assert.equal(bubble.style.top,top);
+  assert.equal(bubble.style.display,"block");
+  h.closeQrBubble();
+  assert.equal(h.body.children.length,0);
+});
+
+test("bank QR opens automatically alongside another result and closing affects only its own image", () => {
+  const h = createHarness();
+  h.showQrBubble(h.img, {level:"YELLOW",qr:{found:true,url:"https://example.org/link"}});
+  const first = h.body.children[0];
+  const bankImage = Object.create(h.img);
+  bankImage.src = "https://example.org/bank.png";
+  const pending = h.showQrBubble(bankImage,null,{automatic:true});
+  assert.equal(h.body.children.length,2);
+  assert.ok(pending.isConnected);
+  h.showQrBubble(bankImage,result,{automatic:true});
+  assert.equal(h.body.children.length,2);
+  assert.equal(h.body.children[0],first);
+  assert.match(h.body.textContent,/Vietcombank/);
+  const bankBubble = h.body.children[1];
+  bankBubble.children[0].children.find(child=>child.textContent==="Đóng").dispatch("click");
+  assert.equal(h.body.children.length,1);
+  assert.equal(h.body.children[0],first);
+  h.showQrBubble(bankImage,result,{automatic:true});
+  assert.equal(h.body.children.length,1);
+  h.showQrBubble(bankImage,result);
+  assert.equal(h.body.children.length,2);
+  assert.match(h.body.textContent,/Vietcombank/);
 });
 
 test("inserting several photo wrappers in the same chat does not close a pending QR bubble", () => {

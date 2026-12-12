@@ -86,15 +86,32 @@
     return { srcUrl: src };
   }
 
-  let activeQrBubble = null;
+  const qrBubbles = new Map();
+  let dismissedQrImages = new WeakMap();
 
-  function closeQrBubble() {
-    activeQrBubble?.close();
-    activeQrBubble = null;
+  function closeQrBubble(img) {
+    if (img) {
+      qrBubbles.get(img)?.close();
+      qrBubbles.delete(img);
+      return;
+    }
+    for (const entry of qrBubbles.values()) entry.close();
+    qrBubbles.clear();
+    dismissedQrImages = new WeakMap();
   }
 
-  function showQrBubble(img, result) {
-    closeQrBubble();
+  function showQrBubble(img, result, { automatic = false } = {}) {
+    const imageKey = [img.currentSrc || img.src, img.naturalWidth, img.naturalHeight].join("|");
+    if (automatic && dismissedQrImages.get(img) === imageKey) {
+      return document.createElement("div");
+    }
+    if (!automatic) dismissedQrImages.delete(img);
+    const previousStyle = qrBubbles.get(img)?.element.style;
+    const previousPosition = previousStyle ? {
+      top: previousStyle.top, left: previousStyle.left, width: previousStyle.width,
+      display: previousStyle.display,
+    } : {};
+    closeQrBubble(img);
     const hasQr = Boolean(result?.qr?.found);
     const isImageResult = result && !result.error && !hasQr;
     const headingText = !result || result.error
@@ -110,12 +127,16 @@
       borderRadius: "12px", background: "#ffffff", color: "#0f172a",
       boxShadow: "0 8px 28px #0003", font: "14px/1.5 Arial, sans-serif",
       overflowWrap: "anywhere", overflowY: "auto", maxHeight: "70vh",
+      ...previousPosition,
     });
     const heading = document.createElement("div");
     Object.assign(heading.style, { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" });
     const title = document.createElement("strong");
     title.textContent = headingText;
-    const close = buildActionButton("Đóng", "NEUTRAL", closeQrBubble);
+    const close = buildActionButton("Đóng", "NEUTRAL", () => {
+      dismissedQrImages.set(img, imageKey);
+      closeQrBubble(img);
+    });
     heading.append(title, close);
     bubble.appendChild(heading);
     if (result && !result.error) {
@@ -136,7 +157,7 @@
       });
       bubble.style.borderColor = level.border;
       bubble.appendChild(badge);
-      if (result.level === "GREEN") {
+      if (result.level === "GREEN" && !hasQr) {
         const note = document.createElement("p");
         note.textContent = "Chưa phát hiện dấu hiệu rủi ro trong dữ liệu đã kiểm tra. Kết quả không đảm bảo 100%.";
         Object.assign(note.style, { margin: "6px 0 0", fontSize: "12px", color: "#475569" });
@@ -165,9 +186,10 @@
     }
     const qr = result?.qr;
     const rows = qr?.found ? [
+      ["Loại mã QR", qr.url ? "Đường link" : qr.bin || qr.accountFull || qr.account ? "Tài khoản ngân hàng (VietQR)" : qr.wifi ? "Kết nối Wi-Fi" : "Nội dung khác – chưa xác định mục đích"],
       ["Ngân hàng", qr.bank],
-      ["Mã ngân hàng (BIN)", qr.bin],
       ["Số tài khoản", qr.accountFull || qr.account],
+      ["Người nhận", qr.bin || qr.accountFull || qr.account ? qr.recipientName || "Không có tên trong mã QR" : null],
       ["Số tiền", qr.amount != null ? new Intl.NumberFormat("vi-VN").format(qr.amount) + " đồng" : null],
       ["Nội dung", qr.message],
       ["URL", qr.url],
@@ -183,6 +205,22 @@
       valueEl.textContent = value;
       row.append(labelEl, valueEl);
       bubble.appendChild(row);
+    }
+    if (hasQr) {
+      const recommendation = document.createElement("p");
+      const tip = qr.url
+        ? "Kiểm tra đúng địa chỉ trước khi mở; không nhập mật khẩu, OTP hoặc chuyển tiền qua link lạ."
+        : qr.bin || qr.accountFull || qr.account
+          ? "Đối chiếu tên người nhận và ngân hàng trên ứng dụng ngân hàng trước khi chuyển tiền."
+          : qr.wifi
+            ? "Chỉ kết nối mạng Wi-Fi bạn biết và tin cậy."
+            : "Xác minh nguồn gửi và nội dung mã trước khi thực hiện.";
+      const label = document.createElement("strong");
+      label.textContent = "Khuyến nghị: ";
+      const value = document.createElement("span");
+      value.textContent = tip;
+      recommendation.append(label, value);
+      bubble.appendChild(recommendation);
     }
     if (qr?.wifi?.password) {
       const row = document.createElement("div");
@@ -208,7 +246,7 @@
         : !qr?.found
       ? result.coverage?.qr === "error"
         ? "Kết quả phân tích nội dung ảnh. Chưa hoàn tất kiểm tra mã QR."
-        : "Kết quả phân tích nội dung ảnh. Chưa phát hiện mã QR trong ảnh."
+        : "Chưa giải mã được QR trong ảnh này. Kết quả hiện tại chỉ dựa trên nội dung đọc được. Hãy thử ảnh gốc rõ nét và đủ bốn góc mã."
       : qr.bin && !qr.valid
         ? "Mã kiểm tra VietQR không hợp lệ. Hãy xác minh thông tin."
         : rows.length === 0
@@ -216,18 +254,13 @@
           : qr.bin && !qr.bank
             ? "Chưa tra được tên ngân hàng theo mã BIN."
             : "Kết quả được đọc từ mã QR.";
-    bubble.appendChild(status);
+    if (!hasQr || (qr.bin && !qr.valid)) bubble.appendChild(status);
 
     function position() {
-      if (!img.isConnected) {
-        closeQrBubble();
-        return;
-      }
+      if (!img.isConnected) return;
       const rect = img.getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) {
-        // Zalo scrolls while inserting messages. Keep the bubble so the reply
-        // can update it and scrolling back can reveal it again.
-        bubble.style.display = "none";
+        // Keep the last visible position while Zalo scrolls or remounts images.
         return;
       }
       bubble.style.display = "block";
@@ -243,14 +276,16 @@
     }
     bubble.addEventListener("click", (event) => event.stopPropagation());
     document.body.appendChild(bubble);
-    activeQrBubble = {
+    qrBubbles.set(img, {
+      img,
+      element: bubble,
       close() {
         bubble.remove();
         window.removeEventListener("scroll", position, true);
         window.removeEventListener("resize", position);
         document.removeEventListener("keydown", onKey);
       },
-    };
+    });
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
     document.addEventListener("keydown", onKey);

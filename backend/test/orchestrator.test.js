@@ -101,6 +101,9 @@ test("URL from an actual QR image goes through the second URL pass", async () =>
   assert.equal(result.level, "RED");
   assert.equal(result.coverage.qr, "ok");
   assert.equal(result.coverage.url, "ok");
+  assert.equal(result.qr.type, "url");
+  assert.equal(result.qr.urlAnalysis.level, "RED");
+  assert.equal(result.qr.urlAnalysis.reasons[0].code, "URL_BLACKLIST");
 });
 
 test("analysis shares a three-URL budget across text, OCR, QR and AI", async () => {
@@ -225,8 +228,8 @@ test("QR fields reach the Side Panel API response with account masking", async (
     }),
   });
   assert.deepEqual(result.qr, {
-    found: true, valid: true, bank: "Vietcombank", bin: "970436",
-    account: "****9012", accountFull: "123456789012", amount: 0, message: "Thanh toan", url: null, wifi: null,
+    found: true, type: "bank", urlAnalysis: null, valid: true, bank: "Vietcombank", bin: "970436",
+    account: "****9012", accountFull: "123456789012", recipientName: null, amount: 0, message: "Thanh toan", url: null, wifi: null,
   });
 });
 

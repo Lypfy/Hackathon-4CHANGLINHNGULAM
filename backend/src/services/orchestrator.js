@@ -156,7 +156,10 @@ export async function runAnalysis(input, deps = {}) {
       const url = httpUrl(candidate);
       if (!url || checkedUrls.has(url.href) || checkedUrls.size >= 3) return [];
       checkedUrls.add(url.href);
-      return [observe("url", () => services.analyzeUrl(url.href, { blacklistDomains: [] }), 3500)];
+      return [observe("url", async () => ({
+        ...await services.analyzeUrl(url.href, { blacklistDomains: [] }),
+        url: url.href,
+      }), 3500)];
     }));
     for (const report of reports) if (report) urlReports.push(report);
   }
@@ -242,15 +245,29 @@ export async function runAnalysis(input, deps = {}) {
     citations,
     qr: qrReport?.found ? {
       found: true,
+      type: qrReport.qrUrl ? "url" : qrReport.bin || qrReport.account ? "bank" : qrReport.wifi ? "wifi" : "text",
       valid: Boolean(qrReport.valid),
       bank: qrReport.bank ?? null,
       bin: qrReport.bin ?? null,
       account: qrReport.account ? `****${qrReport.account.length > 4 ? qrReport.account.slice(-4) : ""}` : null,
       accountFull: qrReport.account ?? null,
+      recipientName: qrReport.recipientName ?? null,
       amount: qrReport.amount ?? null,
       message: qrReport.message ?? null,
       url: qrReport.qrUrl ?? null,
       wifi: qrReport.wifi ?? null,
+      urlAnalysis: qrReport.qrUrl ? (() => {
+        const report = urlReports.find(report => httpUrl(report.url)?.href === httpUrl(qrReport.qrUrl)?.href);
+        const reasons = report?.reasons ?? [];
+        return {
+          status: report ? "ok" : "unavailable",
+          level: !report ? "YELLOW" : reasons.some(reason => reason.severity === "critical") ? "RED"
+            : reasons.some(reason => reason.severity === "warning") ? "YELLOW" : "GREEN",
+          domain: report?.domain ?? null,
+          ageDays: report?.ageDays ?? null,
+          reasons,
+        };
+      })() : null,
     } : null,
   };
 }
