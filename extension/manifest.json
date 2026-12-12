@@ -2,6 +2,12 @@
   "manifest_version": 3,
   "name": "AntiScam",
   "version": "0.1.0",
+  "icons": {
+    "16": "assets/logo-toolbar.png",
+    "32": "assets/logo-toolbar.png",
+    "48": "assets/logo-toolbar.png",
+    "128": "assets/logo-toolbar.png"
+  },
   "description": "Kiểm tra tin nhắn, link, ảnh và mã QR đáng ngờ.",
   "permissions": ["sidePanel", "contextMenus", "storage"],
   "host_permissions": [
@@ -12,7 +18,11 @@
     "http://*/*"
   ],
   "action": {
-    "default_title": "Mở AntiScam"
+    "default_title": "Mở AntiScam",
+    "default_icon": {
+      "16": "assets/logo-toolbar.png",
+      "32": "assets/logo-toolbar.png"
+    }
   },
   "side_panel": {
     "default_path": "sidepanel/panel.html"
