@@ -5,6 +5,12 @@ enum class AppRole {
     GUARDIAN,
 }
 
+enum class ThemePreference {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 enum class RiskLevel {
     RED,
     YELLOW,
@@ -92,4 +98,7 @@ data class AppSettings(
     val familyCode: String = "",
     val smsRecipients: String = "",
     val autoPushOnRed: Boolean = true,
+    val autoSpeakOnRed: Boolean = true,
+    val notificationWatchEnabled: Boolean = false,
+    val themePreference: ThemePreference = ThemePreference.SYSTEM,
 )

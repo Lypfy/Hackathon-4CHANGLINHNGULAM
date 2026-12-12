@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -17,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,9 +40,13 @@ import com.example.antiscam.model.AppRole
 import com.example.antiscam.model.AppSettings
 import com.example.antiscam.model.RiskLevel
 import com.example.antiscam.model.SmsAlertResult
+import com.example.antiscam.model.ThemePreference
 import com.example.antiscam.overlay.FloatingBubbleService
 import com.example.antiscam.overlay.ScreenCaptureBridge
+import com.example.antiscam.service.AntiScamNotificationListenerService
 import com.example.antiscam.ui.components.ConfirmWarningModal
+import com.example.antiscam.ui.screens.CameraCaptureScreen
+import com.example.antiscam.ui.screens.CheckInputMode
 import com.example.antiscam.ui.screens.CheckInputScreen
 import com.example.antiscam.ui.screens.ElderHomeScreen
 import com.example.antiscam.ui.screens.GuardianHomeScreen
@@ -65,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: LocalStore
     private lateinit var tts: TtsHelper
     private val apiClient = AntiScamApiClient()
+    private var activeSpeechRecognizer: SpeechRecognizer? = null
 
     private val sharedTextState = mutableStateOf<String?>(null)
     private val sharedImageDataUriState = mutableStateOf<String?>(null)
@@ -86,16 +94,43 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            AntiScamTheme {
+            var settings by remember { mutableStateOf(store.loadSettings()) }
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (settings.themePreference) {
+                ThemePreference.LIGHT -> false
+                ThemePreference.DARK -> true
+                ThemePreference.SYSTEM -> systemDark
+            }
+            LaunchedEffect(useDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDark) {
+                        SystemBarStyle.dark(android.graphics.Color.parseColor("#0B1120"))
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+                    },
+                    navigationBarStyle = if (useDark) {
+                        SystemBarStyle.dark(android.graphics.Color.parseColor("#0B1120"))
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+                    },
+                )
+            }
+
+            AntiScamTheme(themePreference = settings.themePreference) {
                 val scope = rememberCoroutineScope()
-                var settings by remember { mutableStateOf(store.loadSettings()) }
                 var history by remember { mutableStateOf(store.loadHistory()) }
                 var elderRoute by remember { mutableStateOf(ElderRoute.HOME) }
+                var elderCheckMode by remember { mutableStateOf(CheckInputMode.IMAGE_QR) }
+                var showCameraScreen by remember { mutableStateOf(false) }
                 var serverOk by remember { mutableStateOf<Boolean?>(null) }
+                var notifListenerGranted by remember {
+                    mutableStateOf(AntiScamNotificationListenerService.isPermissionGranted(this@MainActivity))
+                }
 
                 var checkText by remember { mutableStateOf("") }
                 var checkImageDataUri by remember { mutableStateOf<String?>(null) }
                 var isAnalyzing by remember { mutableStateOf(false) }
+                var isListeningVoice by remember { mutableStateOf(false) }
                 var checkError by remember { mutableStateOf<String?>(null) }
 
                 var activeResult by remember { mutableStateOf<AnalysisResult?>(null) }
@@ -113,10 +148,17 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(
-                    enabled = settings.onboarded && settings.role == AppRole.ELDER && elderRoute != ElderRoute.HOME,
+                    enabled = showCameraScreen ||
+                        elderRoute == ElderRoute.RESULT ||
+                        elderRoute == ElderRoute.SETTINGS ||
+                        (settings.onboarded && settings.role == AppRole.ELDER && elderRoute != ElderRoute.HOME),
                 ) {
-                    tts.stop()
-                    elderRoute = ElderRoute.HOME
+                    if (showCameraScreen) {
+                        showCameraScreen = false
+                    } else {
+                        tts.stop()
+                        elderRoute = ElderRoute.HOME
+                    }
                 }
 
                 val syncPushToken: (AppSettings, Boolean) -> Unit = { current, showErrorToast ->
@@ -299,19 +341,11 @@ class MainActivity : ComponentActivity() {
                             if (dataUri != null) {
                                 checkImageDataUri = dataUri
                                 checkError = null
+                                showCameraScreen = false
                             } else {
                                 checkError = "Không đọc được ảnh đã chọn."
                             }
                         }
-                    }
-                }
-
-                val takePhotoLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.TakePicturePreview(),
-                ) { bitmap ->
-                    if (bitmap != null) {
-                        checkImageDataUri = ImageUtils.bitmapToDataUri(bitmap)
-                        checkError = null
                     }
                 }
 
@@ -345,19 +379,127 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val launchVoiceInput: () -> Unit = {
-                    val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Kể lại nội dung người lạ vừa nói...")
+                val startInAppSpeech: () -> Unit = {
+                    if (isListeningVoice) {
+                        activeSpeechRecognizer?.stopListening()
+                        isListeningVoice = false
+                    } else if (SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
+                        val recognizer = activeSpeechRecognizer ?: SpeechRecognizer.createSpeechRecognizer(this@MainActivity).also {
+                            activeSpeechRecognizer = it
+                        }
+                        recognizer.setRecognitionListener(
+                            object : RecognitionListener {
+                                override fun onReadyForSpeech(params: Bundle?) {
+                                    isListeningVoice = true
+                                }
+
+                                override fun onBeginningOfSpeech() = Unit
+                                override fun onRmsChanged(rmsdB: Float) = Unit
+                                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                                override fun onEndOfSpeech() {
+                                    isListeningVoice = false
+                                }
+
+                                override fun onError(error: Int) {
+                                    isListeningVoice = false
+                                    if (error == SpeechRecognizer.ERROR_CLIENT) return
+                                    val msg = when (error) {
+                                        SpeechRecognizer.ERROR_NO_MATCH -> "Chưa nghe rõ, bạn nói chậm và gần mic hơn nhé."
+                                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa thấy giọng nói, hãy bấm Ghi âm và nói lại."
+                                        SpeechRecognizer.ERROR_AUDIO -> "Không thu được âm thanh từ micro."
+                                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Cần cấp quyền Micro để ghi âm."
+                                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                                            "Mạng yếu nên chưa nhận diện được giọng nói."
+                                        else -> "Không nhận diện được giọng nói (mã $error)."
+                                    }
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                                }
+
+                                override fun onResults(results: Bundle?) {
+                                    isListeningVoice = false
+                                    val spoken = results
+                                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                        ?.firstOrNull()
+                                        ?.trim()
+                                    if (!spoken.isNullOrBlank()) {
+                                        checkText = spoken
+                                        checkError = null
+                                    } else {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Chưa nghe rõ nội dung, vui lòng nói lại gần mic hơn.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+
+                                override fun onPartialResults(partialResults: Bundle?) {
+                                    val partial = partialResults
+                                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                        ?.firstOrNull()
+                                        ?.trim()
+                                    if (!partial.isNullOrBlank()) {
+                                        checkText = partial
+                                    }
+                                }
+
+                                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                            },
+                        )
+                        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
+                            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                        }
+                        runCatching {
+                            isListeningVoice = true
+                            recognizer.startListening(speechIntent)
+                        }.onFailure { err ->
+                            isListeningVoice = false
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Không khởi động được micro: ${err.message}",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    } else {
+                        val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Kể lại nội dung người lạ vừa nói...")
+                        }
+                        runCatching { voiceLauncher.launch(voiceIntent) }.onFailure {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Máy chưa hỗ trợ nhận diện giọng nói. Hãy bật ứng dụng Google.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
                     }
-                    runCatching { voiceLauncher.launch(voiceIntent) }.onFailure {
+                }
+
+                val audioPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        startInAppSpeech()
+                    } else {
                         Toast.makeText(
                             this@MainActivity,
-                            "Máy chưa hỗ trợ nhận diện giọng nói. Hãy bật ứng dụng Google.",
-                            Toast.LENGTH_LONG,
+                            "Cần cấp quyền Micro để dùng chức năng ghi âm.",
+                            Toast.LENGTH_SHORT,
                         ).show()
+                    }
+                }
+
+                val launchVoiceInput: () -> Unit = {
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        startInAppSpeech()
+                    } else {
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
 
@@ -404,8 +546,11 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(this@MainActivity, settings) {
                     val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME && settings.onboarded) {
-                            refreshHealth(settings)
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            notifListenerGranted = AntiScamNotificationListenerService.isPermissionGranted(this@MainActivity)
+                            if (settings.onboarded) {
+                                refreshHealth(settings)
+                            }
                         }
                     }
                     this@MainActivity.lifecycle.addObserver(observer)
@@ -448,6 +593,11 @@ class MainActivity : ComponentActivity() {
                             store.saveSettings(settings)
                         }
                         if (settings.role == AppRole.ELDER) {
+                            elderCheckMode = if (!checkImageDataUri.isNullOrBlank()) {
+                                CheckInputMode.IMAGE_QR
+                            } else {
+                                CheckInputMode.TEXT_LINK
+                            }
                             elderRoute = ElderRoute.CHECK
                         }
                         runAnalyze()
@@ -482,7 +632,41 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (!settings.onboarded) {
+                val toggleBubble: (Boolean) -> Unit = { enable ->
+                    if (enable) {
+                        startBubbleFlow()
+                    } else {
+                        stopService(Intent(this@MainActivity, FloatingBubbleService::class.java))
+                    }
+                }
+
+                val openNotifListenerSettings: () -> Unit = {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }.onFailure {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Không mở được mục Quyền truy cập thông báo.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+
+                if (showCameraScreen) {
+                    CameraCaptureScreen(
+                        onCapturedDataUri = { dataUri ->
+                            checkImageDataUri = dataUri
+                            checkError = null
+                            showCameraScreen = false
+                            if (settings.role == AppRole.ELDER) {
+                                elderCheckMode = CheckInputMode.IMAGE_QR
+                                elderRoute = ElderRoute.CHECK
+                            }
+                        },
+                        onPickFromGallery = { pickImageLauncher.launch("image/*") },
+                        onClose = { showCameraScreen = false },
+                    )
+                } else if (!settings.onboarded) {
                     OnboardingScreen(
                         initialServerUrl = settings.serverUrl,
                         initialGuardianName = settings.guardianName,
@@ -535,30 +719,31 @@ class MainActivity : ComponentActivity() {
                             elderRoute = ElderRoute.HOME
                         },
                     )
-                } else if (settings.role == AppRole.GUARDIAN) {
-                    GuardianHomeScreen(
+                } else if (elderRoute == ElderRoute.SETTINGS) {
+                    SettingsScreen(
                         settings = settings,
                         serverOk = serverOk,
-                        history = history,
-                        checkText = checkText,
-                        checkImageDataUri = checkImageDataUri,
-                        isAnalyzing = isAnalyzing,
-                        checkError = checkError,
-                        onTextChange = { checkText = it },
-                        onPickImage = { pickImageLauncher.launch("image/*") },
-                        onTakePhoto = { takePhotoLauncher.launch(null) },
-                        onStartVoiceInput = launchVoiceInput,
-                        onClearImage = { checkImageDataUri = null },
-                        onAnalyze = runAnalyze,
-                        onMarkResolved = { id ->
-                            history = store.updateHistoryItem(id) { it.copy(resolved = !it.resolved) }
-                        },
-                        onToggleBlockLocal = { id ->
-                            history = store.updateHistoryItem(id) { it.copy(blockedLocal = !it.blockedLocal) }
-                        },
+                        bubbleRunning = bubbleRunning,
+                        notifListenerGranted = notifListenerGranted,
+                        onBack = { elderRoute = ElderRoute.HOME },
                         onSaveSettings = { updated ->
-                            saveAndSyncSettings(updated, false)
+                            val isFunctionToggleOnly = updated.role == settings.role &&
+                                updated.serverUrl == settings.serverUrl &&
+                                updated.apiKey == settings.apiKey &&
+                                updated.guardianName == settings.guardianName &&
+                                updated.guardianPhone == settings.guardianPhone &&
+                                updated.familyCode == settings.familyCode &&
+                                updated.smsRecipients == settings.smsRecipients &&
+                                (
+                                    updated.themePreference != settings.themePreference ||
+                                        updated.autoPushOnRed != settings.autoPushOnRed ||
+                                        updated.autoSpeakOnRed != settings.autoSpeakOnRed ||
+                                        updated.notificationWatchEnabled != settings.notificationWatchEnabled
+                                )
+                            saveAndSyncSettings(updated, !isFunctionToggleOnly)
                         },
+                        onToggleBubble = toggleBubble,
+                        onOpenNotifListenerSettings = openNotifListenerSettings,
                         onRegenerateFamilyCode = {
                             val code = store.regenerateFamilyCode()
                             settings = settings.copy(familyCode = code)
@@ -567,60 +752,71 @@ class MainActivity : ComponentActivity() {
                             saveAndSyncSettings(draft, false)
                         },
                     )
+                } else if (settings.role == AppRole.GUARDIAN) {
+                    GuardianHomeScreen(
+                        history = history,
+                        checkText = checkText,
+                        checkImageDataUri = checkImageDataUri,
+                        isAnalyzing = isAnalyzing,
+                        isListeningVoice = isListeningVoice,
+                        checkError = checkError,
+                        onTextChange = { checkText = it },
+                        onOpenImageCapture = { showCameraScreen = true },
+                        onPickGallery = { pickImageLauncher.launch("image/*") },
+                        onStartVoiceInput = launchVoiceInput,
+                        onClearImage = { checkImageDataUri = null },
+                        onAnalyze = runAnalyze,
+                        onDeleteHistory = { id ->
+                            history = store.deleteHistoryItem(id)
+                        },
+                        onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
+                    )
                 } else {
                     when (elderRoute) {
                         ElderRoute.HOME, ElderRoute.RESULT -> ElderHomeScreen(
                             settings = settings,
-                            serverOk = serverOk,
                             bubbleRunning = bubbleRunning,
-                            onToggleBubble = { enable ->
-                                if (enable) {
-                                    startBubbleFlow()
-                                } else {
-                                    stopService(Intent(this@MainActivity, FloatingBubbleService::class.java))
-                                }
-                            },
+                            onToggleBubble = toggleBubble,
                             onOpenCheckImage = {
+                                checkText = ""
+                                checkError = null
+                                elderCheckMode = CheckInputMode.IMAGE_QR
                                 elderRoute = ElderRoute.CHECK
-                                pickImageLauncher.launch("image/*")
+                                showCameraScreen = true
                             },
                             onOpenCheckText = {
+                                checkImageDataUri = null
+                                checkError = null
+                                elderCheckMode = CheckInputMode.TEXT_LINK
                                 elderRoute = ElderRoute.CHECK
                             },
-                            onStartVoiceCheck = launchVoiceInput,
+                            onOpenCheckVoice = {
+                                checkImageDataUri = null
+                                checkError = null
+                                elderCheckMode = CheckInputMode.VOICE
+                                elderRoute = ElderRoute.CHECK
+                            },
                             onOpenSettings = { elderRoute = ElderRoute.SETTINGS },
                         )
 
                         ElderRoute.CHECK -> CheckInputScreen(
+                            mode = elderCheckMode,
                             textValue = checkText,
                             imageDataUri = checkImageDataUri,
                             isAnalyzing = isAnalyzing,
+                            isListeningVoice = isListeningVoice,
                             errorMessage = checkError,
                             showTopBackButton = true,
                             onBack = { elderRoute = ElderRoute.HOME },
                             onTextChange = { checkText = it },
-                            onPickImage = { pickImageLauncher.launch("image/*") },
-                            onTakePhoto = { takePhotoLauncher.launch(null) },
+                            onOpenImageCapture = { showCameraScreen = true },
+                            onPickGallery = { pickImageLauncher.launch("image/*") },
                             onStartVoiceInput = launchVoiceInput,
                             onClearImage = { checkImageDataUri = null },
                             onAnalyze = runAnalyze,
                         )
 
-                        ElderRoute.SETTINGS -> SettingsScreen(
-                            settings = settings,
-                            serverOk = serverOk,
-                            onBack = { elderRoute = ElderRoute.HOME },
-                            onSaveSettings = { updated ->
-                                saveAndSyncSettings(updated, true)
-                            },
-                            onRegenerateFamilyCode = {
-                                val code = store.regenerateFamilyCode()
-                                settings = settings.copy(familyCode = code)
-                            },
-                            onTestConnection = { draft ->
-                                saveAndSyncSettings(draft, false)
-                            },
-                        )
+                        ElderRoute.SETTINGS -> Unit
                     }
                 }
             }
@@ -659,6 +855,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        activeSpeechRecognizer?.destroy()
+        activeSpeechRecognizer = null
         tts.shutdown()
         super.onDestroy()
     }

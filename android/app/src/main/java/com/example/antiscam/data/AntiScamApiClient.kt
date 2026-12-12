@@ -56,6 +56,7 @@ class AntiScamApiClient {
         apiKey: String,
         rawText: String? = null,
         imageBase64: String? = null,
+        source: String = "mobile",
     ): AnalysisResult = withContext(Dispatchers.IO) {
         val cleanUrl = normalizeBaseUrl(baseUrl)
         val trimmed = rawText?.trim().orEmpty()
@@ -65,7 +66,7 @@ class AntiScamApiClient {
             (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true))
 
         val payload = JSONObject().apply {
-            put("source", "sidepanel")
+            put("source", source)
             if (isSingleHttpUrl) {
                 put("url", trimmed.take(5000))
             } else if (trimmed.isNotEmpty()) {

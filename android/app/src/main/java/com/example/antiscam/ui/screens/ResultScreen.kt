@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,18 +64,7 @@ import com.example.antiscam.ui.components.CallGuardianButton
 import com.example.antiscam.ui.components.ConfirmWarningModal
 import com.example.antiscam.ui.components.riskStyleFor
 import com.example.antiscam.ui.theme.AntiScamTheme
-import com.example.antiscam.ui.theme.BgWhite
-import com.example.antiscam.ui.theme.BorderSlate
-import com.example.antiscam.ui.theme.BrandPrimary
-import com.example.antiscam.ui.theme.RiskGreenBg
-import com.example.antiscam.ui.theme.RiskGreenBorder
-import com.example.antiscam.ui.theme.RiskGreenText
-import com.example.antiscam.ui.theme.RiskYellowBg
-import com.example.antiscam.ui.theme.RiskYellowBorder
-import com.example.antiscam.ui.theme.RiskYellowText
-import com.example.antiscam.ui.theme.SurfaceGray
-import com.example.antiscam.ui.theme.TextMuted
-import com.example.antiscam.ui.theme.TextPrimary
+import com.example.antiscam.ui.theme.LocalRiskPalette
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -93,11 +83,12 @@ fun ResultScreen(
 ) {
     val context = LocalContext.current
     val style = riskStyleFor(result.level)
+    val riskPalette = LocalRiskPalette.current
     var showMoreDetails by remember { mutableStateOf(false) }
     var showSmsConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(result.requestId) {
-        if (result.level != RiskLevel.GREEN && result.speechText.isNotBlank()) {
+        if (settings.autoSpeakOnRed && result.level == RiskLevel.RED && result.speechText.isNotBlank()) {
             onSpeak(result.speechText)
         }
     }
@@ -117,7 +108,7 @@ fun ResultScreen(
     }
 
     Scaffold(
-        containerColor = BgWhite,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("Kết quả kiểm tra", style = MaterialTheme.typography.titleLarge) },
@@ -127,17 +118,18 @@ fun ResultScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BgWhite,
-                    titleContentColor = TextPrimary,
-                    navigationIconContentColor = TextPrimary,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
             )
         },
         bottomBar = {
-            Surface(color = BgWhite, shadowElevation = 6.dp) {
+            Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 6.dp) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -236,8 +228,8 @@ fun ResultScreen(
 
             if (result.advice.isNotEmpty()) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = SurfaceGray),
-                    border = BorderStroke(1.dp, BorderSlate),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -245,14 +237,14 @@ fun ResultScreen(
                         Text(
                             text = "Việc nên làm ngay",
                             style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         result.advice.forEach { step ->
                             Text(
                                 text = "• $step",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -263,8 +255,8 @@ fun ResultScreen(
             val extraReasons = result.reasons.drop(3)
             if (topReasons.isNotEmpty()) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = BgWhite),
-                    border = BorderStroke(1.dp, BorderSlate),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -272,7 +264,7 @@ fun ResultScreen(
                         Text(
                             text = "Dấu hiệu nhận thấy",
                             style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                         topReasons.forEach { reason ->
                             val line = if (!reason.evidence.isNullOrBlank()) {
@@ -283,7 +275,7 @@ fun ResultScreen(
                             Text(
                                 text = "• $line",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = TextPrimary,
+                                color = MaterialTheme.colorScheme.onBackground,
                             )
                         }
 
@@ -295,12 +287,12 @@ fun ResultScreen(
                                 Text(
                                     text = if (showMoreDetails) "Thu gọn chi tiết" else "Xem chi tiết thêm",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = BrandPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                                 Icon(
                                     imageVector = if (showMoreDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     contentDescription = null,
-                                    tint = BrandPrimary,
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -310,7 +302,7 @@ fun ResultScreen(
                                 Text(
                                     text = "• ${reason.message}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             result.qr?.takeIf { it.found }?.let { qr ->
@@ -320,14 +312,14 @@ fun ResultScreen(
                                 Text(
                                     text = "Thông tin QR: Ngân hàng ${qr.bank ?: "Chưa rõ"} · STK ${qr.account ?: "Chưa rõ"} · Số tiền $amountText",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             result.citations.forEach { cite ->
                                 Text(
                                     text = "Nguồn tham khảo: ${cite.title} (${cite.source})",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -338,16 +330,16 @@ fun ResultScreen(
             if (smsAlertResult != null || !smsError.isNullOrBlank()) {
                 val sentOk = smsAlertResult?.status in setOf("auto_push_sent", "waiting_ack", "push_delivered", "pending", "sent", "delivered")
                 val cardBg = when (smsAlertResult?.status) {
-                    "waiting_ack" -> RiskYellowBg
-                    else -> if (sentOk) RiskGreenBg else RiskYellowBg
+                    "waiting_ack" -> riskPalette.yellowBg
+                    else -> if (sentOk) riskPalette.greenBg else riskPalette.yellowBg
                 }
                 val cardBorder = when (smsAlertResult?.status) {
-                    "waiting_ack" -> RiskYellowBorder
-                    else -> if (sentOk) RiskGreenBorder else RiskYellowBorder
+                    "waiting_ack" -> riskPalette.yellowBorder
+                    else -> if (sentOk) riskPalette.greenBorder else riskPalette.yellowBorder
                 }
                 val cardText = when (smsAlertResult?.status) {
-                    "waiting_ack" -> RiskYellowText
-                    else -> if (sentOk) RiskGreenText else RiskYellowText
+                    "waiting_ack" -> riskPalette.yellowText
+                    else -> if (sentOk) riskPalette.greenText else riskPalette.yellowText
                 }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = cardBg),

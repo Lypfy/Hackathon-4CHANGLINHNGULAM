@@ -5,6 +5,7 @@ import com.example.antiscam.model.AlertHistoryItem
 import com.example.antiscam.model.AppRole
 import com.example.antiscam.model.AppSettings
 import com.example.antiscam.model.RiskLevel
+import com.example.antiscam.model.ThemePreference
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -15,6 +16,8 @@ class LocalStore(context: Context) {
     fun loadSettings(): AppSettings {
         val roleStr = prefs.getString("role", AppRole.ELDER.name) ?: AppRole.ELDER.name
         val role = runCatching { AppRole.valueOf(roleStr) }.getOrDefault(AppRole.ELDER)
+        val themeStr = prefs.getString("theme_preference", ThemePreference.SYSTEM.name) ?: ThemePreference.SYSTEM.name
+        val themePref = runCatching { ThemePreference.valueOf(themeStr) }.getOrDefault(ThemePreference.SYSTEM)
         var code = prefs.getString("family_code", "").orEmpty()
         if (code.isBlank()) {
             code = Random.nextInt(100000, 999999).toString()
@@ -31,6 +34,9 @@ class LocalStore(context: Context) {
             smsRecipients = prefs.getString("sms_recipients", null)
                 ?: prefs.getString("sms_recipients_note", "").orEmpty(),
             autoPushOnRed = prefs.getBoolean("auto_push_on_red", true),
+            autoSpeakOnRed = prefs.getBoolean("auto_speak_on_red", true),
+            notificationWatchEnabled = prefs.getBoolean("notification_watch_enabled", false),
+            themePreference = themePref,
         )
     }
 
@@ -45,6 +51,9 @@ class LocalStore(context: Context) {
             .putString("family_code", settings.familyCode.trim())
             .putString("sms_recipients", settings.smsRecipients.trim())
             .putBoolean("auto_push_on_red", settings.autoPushOnRed)
+            .putBoolean("auto_speak_on_red", settings.autoSpeakOnRed)
+            .putBoolean("notification_watch_enabled", settings.notificationWatchEnabled)
+            .putString("theme_preference", settings.themePreference.name)
             .apply()
     }
 
@@ -87,6 +96,12 @@ class LocalStore(context: Context) {
 
     fun updateHistoryItem(requestId: String, transform: (AlertHistoryItem) -> AlertHistoryItem): List<AlertHistoryItem> {
         val updated = loadHistory().map { if (it.requestId == requestId) transform(it) else it }
+        persistHistory(updated)
+        return updated
+    }
+
+    fun deleteHistoryItem(requestId: String): List<AlertHistoryItem> {
+        val updated = loadHistory().filterNot { it.requestId == requestId }
         persistHistory(updated)
         return updated
     }

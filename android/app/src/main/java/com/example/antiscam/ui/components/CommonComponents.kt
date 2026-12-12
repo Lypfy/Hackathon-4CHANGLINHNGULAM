@@ -42,23 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.antiscam.model.RiskLevel
-import com.example.antiscam.ui.theme.BorderSlate
-import com.example.antiscam.ui.theme.BrandPrimary
-import com.example.antiscam.ui.theme.BrandPrimaryContainer
-import com.example.antiscam.ui.theme.OnBrandPrimaryContainer
-import com.example.antiscam.ui.theme.RiskGreenBg
-import com.example.antiscam.ui.theme.RiskGreenBorder
-import com.example.antiscam.ui.theme.RiskGreenText
-import com.example.antiscam.ui.theme.RiskRedBg
-import com.example.antiscam.ui.theme.RiskRedBorder
-import com.example.antiscam.ui.theme.RiskRedText
-import com.example.antiscam.ui.theme.RiskYellowBg
-import com.example.antiscam.ui.theme.RiskYellowBorder
-import com.example.antiscam.ui.theme.RiskYellowText
-import com.example.antiscam.ui.theme.SurfaceGray
-import com.example.antiscam.ui.theme.SurfaceSubtle
-import com.example.antiscam.ui.theme.TextMuted
-import com.example.antiscam.ui.theme.TextPrimary
+import com.example.antiscam.ui.theme.LocalRiskPalette
 
 data class RiskStyle(
     val bg: Color,
@@ -68,10 +52,14 @@ data class RiskStyle(
     val icon: ImageVector,
 )
 
-fun riskStyleFor(level: RiskLevel): RiskStyle = when (level) {
-    RiskLevel.RED -> RiskStyle(RiskRedBg, RiskRedBorder, RiskRedText, "NGUY HIỂM", Icons.Rounded.Dangerous)
-    RiskLevel.YELLOW -> RiskStyle(RiskYellowBg, RiskYellowBorder, RiskYellowText, "ĐÁNG NGỜ", Icons.Rounded.Warning)
-    RiskLevel.GREEN -> RiskStyle(RiskGreenBg, RiskGreenBorder, RiskGreenText, "CHƯA THẤY DẤU HIỆU", Icons.Rounded.CheckCircle)
+@Composable
+fun riskStyleFor(level: RiskLevel): RiskStyle {
+    val palette = LocalRiskPalette.current
+    return when (level) {
+        RiskLevel.RED -> RiskStyle(palette.redBg, palette.redBorder, palette.redText, "NGUY HIỂM", Icons.Rounded.Dangerous)
+        RiskLevel.YELLOW -> RiskStyle(palette.yellowBg, palette.yellowBorder, palette.yellowText, "ĐÁNG NGỜ", Icons.Rounded.Warning)
+        RiskLevel.GREEN -> RiskStyle(palette.greenBg, palette.greenBorder, palette.greenText, "CHƯA THẤY DẤU HIỆU", Icons.Rounded.CheckCircle)
+    }
 }
 
 @Composable
@@ -80,10 +68,15 @@ fun StatusPill(
     isOk: Boolean?,
     modifier: Modifier = Modifier,
 ) {
+    val risk = LocalRiskPalette.current
     val (bg, border, fg) = when (isOk) {
-        true -> Triple(RiskGreenBg, RiskGreenBorder, RiskGreenText)
-        false -> Triple(RiskRedBg, RiskRedBorder, RiskRedText)
-        null -> Triple(SurfaceGray, BorderSlate, TextMuted)
+        true -> Triple(risk.greenBg, risk.greenBorder, risk.greenText)
+        false -> Triple(risk.redBg, risk.redBorder, risk.redText)
+        null -> Triple(
+            MaterialTheme.colorScheme.surface,
+            MaterialTheme.colorScheme.outline,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     Surface(
         modifier = modifier,
@@ -91,13 +84,18 @@ fun StatusPill(
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, border),
     ) {
-        Text(
-            text = text,
-            color = fg,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        ) {
+            Text(
+                text = text,
+                color = fg,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -112,29 +110,31 @@ fun ConfirmWarningModal(
 ) {
     AlertDialog(
         onDismissRequest = onKeepSafe,
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         },
         text = {
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
-                color = TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         confirmButton = {
-            // Đặt nút an toàn làm nút chính nổi bật để người lớn tuổi không bấm nhầm.
             Button(
                 onClick = onKeepSafe,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Text(text = keepSafeLabel, style = MaterialTheme.typography.labelLarge)
@@ -150,7 +150,7 @@ fun ConfirmWarningModal(
                 Text(
                     text = confirmActionLabel,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
@@ -161,36 +161,36 @@ fun ConfirmWarningModal(
 fun AnalysisSkeletonCard(modifier: Modifier = Modifier) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = SurfaceGray),
-        border = BorderStroke(1.dp, BorderSlate),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = "Đang kiểm tra dấu hiệu lừa đảo...",
                 style = MaterialTheme.typography.titleMedium,
-                color = BrandPrimary,
+                color = MaterialTheme.colorScheme.primary,
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.75f)
                     .height(20.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(SurfaceSubtle),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(18.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(SurfaceSubtle),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.88f)
                     .height(18.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(SurfaceSubtle),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
         }
     }
@@ -217,7 +217,10 @@ fun CallGuardianButton(
             .fillMaxWidth()
             .heightIn(min = 58.dp),
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ),
     ) {
         Icon(imageVector = Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(10.dp))
@@ -245,12 +248,12 @@ fun dialNumber(context: Context, phone: String) {
 fun RoleHighlightBanner(text: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = BrandPrimaryContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(12.dp),
     ) {
         Text(
             text = text,
-            color = OnBrandPrimaryContainer,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(14.dp),

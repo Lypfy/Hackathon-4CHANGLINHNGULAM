@@ -19,7 +19,7 @@ import { getRequestMeta, saveRequestMeta } from "../utils/requestCache.js";
 import { extractPhonesAndAccounts, extractUrls } from "../utils/textExtract.js";
 
 const parseJson = express.json({ limit: "10mb" });
-const sources = new Set(["sidepanel", "contextmenu", "autowatch"]);
+const sources = new Set(["sidepanel", "contextmenu", "autowatch", "mobile"]);
 
 /** @param {string} raw */
 export function normalizeRecipientPhone(raw) {

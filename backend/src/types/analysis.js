@@ -1,5 +1,5 @@
 /** @typedef {'RED'|'YELLOW'|'GREEN'} Level */
-/** @typedef {{ source: 'sidepanel'|'contextmenu'|'autowatch', text?: string, url?: string, imageBase64?: string }} AnalyzeInput */
+/** @typedef {{ source: 'sidepanel'|'contextmenu'|'autowatch'|'mobile', text?: string, url?: string, imageBase64?: string }} AnalyzeInput */
 /** @typedef {{ code: string, severity: 'critical'|'warning'|'info', message: string, evidence?: string }} Reason */
 /** @typedef {'ok'|'error'|'skipped'} CoverageStatus */
 /** @typedef {Record<'ai'|'url'|'qr'|'ocr'|'rag'|'blacklist', CoverageStatus>} Coverage */

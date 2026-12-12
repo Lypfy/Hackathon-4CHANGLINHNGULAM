@@ -3,6 +3,7 @@ package com.example.antiscam.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -37,15 +38,40 @@ object ImageUtils {
         }
     }
 
+    fun rotateJpegToDataUri(jpegBytes: ByteArray, rotationDegrees: Int): String? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, bounds)
+        val maxSide = max(bounds.outWidth, bounds.outHeight)
+        var sampleSize = 1
+        while (maxSide / sampleSize > MAX_DIMENSION * 2) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, decodeOpts) ?: return null
+        val upright = if (rotationDegrees % 360 != 0) {
+            val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+        return try {
+            bitmapToDataUri(upright)
+        } finally {
+            upright.recycle()
+        }
+    }
+
     fun bitmapToDataUri(source: Bitmap): String {
         val scaled = downscaleIfNeeded(source)
         val out = ByteArrayOutputStream()
-        var quality = 85
+        var quality = 88
         do {
             out.reset()
             scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
             quality -= 10
-        } while (out.size() > MAX_BYTES && quality >= 45)
+        } while (out.size() > MAX_BYTES && quality >= 50)
         if (scaled !== source) {
             scaled.recycle()
         }

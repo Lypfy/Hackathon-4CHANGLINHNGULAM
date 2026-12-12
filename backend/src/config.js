@@ -1,5 +1,5 @@
 // @ts-check
-export const LOCAL_HOST = "127.0.0.1";
+export const LOCAL_HOST = process.env.HOST?.trim() || "127.0.0.1";
 export const PORT = Number(process.env.PORT ?? 8000);
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
   throw new Error("PORT phải là số nguyên từ 1 đến 65535.");

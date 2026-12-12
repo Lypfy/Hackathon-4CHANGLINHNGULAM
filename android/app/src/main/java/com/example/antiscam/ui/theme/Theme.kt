@@ -1,14 +1,58 @@
 package com.example.antiscam.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.example.antiscam.model.ThemePreference
+
+@Immutable
+data class RiskPalette(
+    val redBg: Color,
+    val redBorder: Color,
+    val redText: Color,
+    val yellowBg: Color,
+    val yellowBorder: Color,
+    val yellowText: Color,
+    val greenBg: Color,
+    val greenBorder: Color,
+    val greenText: Color,
+)
+
+private val LightRiskPalette = RiskPalette(
+    redBg = RiskRedBg,
+    redBorder = RiskRedBorder,
+    redText = RiskRedText,
+    yellowBg = RiskYellowBg,
+    yellowBorder = RiskYellowBorder,
+    yellowText = RiskYellowText,
+    greenBg = RiskGreenBg,
+    greenBorder = RiskGreenBorder,
+    greenText = RiskGreenText,
+)
+
+private val DarkRiskPalette = RiskPalette(
+    redBg = DarkRiskRedBg,
+    redBorder = DarkRiskRedBorder,
+    redText = DarkRiskRedText,
+    yellowBg = DarkRiskYellowBg,
+    yellowBorder = DarkRiskYellowBorder,
+    yellowText = DarkRiskYellowText,
+    greenBg = DarkRiskGreenBg,
+    greenBorder = DarkRiskGreenBorder,
+    greenText = DarkRiskGreenText,
+)
+
+val LocalRiskPalette = staticCompositionLocalOf { LightRiskPalette }
 
 private val DarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
@@ -24,10 +68,10 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkTextMuted,
     outline = DarkBorder,
-    error = RiskRedBorder,
-    onError = Color.White,
-    errorContainer = RiskRedText,
-    onErrorContainer = RiskRedBg,
+    error = DarkRiskRedBorder,
+    onError = Color(0xFF0F172A),
+    errorContainer = DarkRiskRedBg,
+    onErrorContainer = DarkRiskRedText,
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -52,11 +96,15 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun AntiScamTheme(
-    // Cố định bảng màu sáng tương phản cao cho người lớn tuổi; tránh bật DarkColorScheme trên nền trắng khiến chữ bị xám/mờ.
-    darkTheme: Boolean = false,
+    themePreference: ThemePreference = ThemePreference.SYSTEM,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val darkTheme = when (themePreference) {
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+        ThemePreference.SYSTEM -> isSystemInDarkTheme()
+    }
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
@@ -66,10 +114,13 @@ fun AntiScamTheme(
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
+    val riskPalette = if (darkTheme) DarkRiskPalette else LightRiskPalette
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalRiskPalette provides riskPalette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

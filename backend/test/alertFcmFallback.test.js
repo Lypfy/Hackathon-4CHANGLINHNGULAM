@@ -125,11 +125,14 @@ test("SMS fallback fires automatically when ACK is not received within timeout",
     body: JSON.stringify({ token: "fcm-offline-guardian-token", role: "guardian" }),
   });
 
-  const analyzed = await (await fetch(`${base}/analyze`, {
+  const analyzedRes = await fetch(`${base}/analyze`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ source: "sidepanel", text: "https://blocked-scam.invalid" }),
-  })).json();
+    body: JSON.stringify({ source: "mobile", text: "https://blocked-scam.invalid" }),
+  });
+  assert.equal(analyzedRes.status, 200);
+  const analyzed = await analyzedRes.json();
+  assert.equal(analyzed.source, "mobile");
 
   const alertBody = await (await fetch(`${base}/alert`, {
     method: "POST",
@@ -193,11 +196,14 @@ test("POST /api/alert/push notifies guardian via FCM without triggering SMS", as
     body: JSON.stringify({ token: "fcm-guardian-token-abcdef", role: "guardian", familyCode: "112233" }),
   });
 
-  const analyzed = await (await fetch(`${base}/analyze`, {
+  const analyzedRes = await fetch(`${base}/analyze`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ source: "sidepanel", text: "https://blocked-scam.invalid" }),
-  })).json();
+    body: JSON.stringify({ source: "mobile", text: "https://blocked-scam.invalid" }),
+  });
+  assert.equal(analyzedRes.status, 200);
+  const analyzed = await analyzedRes.json();
+  assert.equal(analyzed.source, "mobile");
 
   const pushRes = await fetch(`${base}/alert/push`, {
     method: "POST",

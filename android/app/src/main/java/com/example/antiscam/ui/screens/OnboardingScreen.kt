@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,17 +32,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.antiscam.model.AppRole
 import com.example.antiscam.ui.theme.AntiScamTheme
-import com.example.antiscam.ui.theme.BgWhite
-import com.example.antiscam.ui.theme.BorderSlate
-import com.example.antiscam.ui.theme.BrandPrimary
-import com.example.antiscam.ui.theme.SurfaceGray
-import com.example.antiscam.ui.theme.TextMuted
-import com.example.antiscam.ui.theme.TextPrimary
 
 @Composable
 fun OnboardingScreen(
@@ -57,11 +52,12 @@ fun OnboardingScreen(
     var guardianPhone by remember { mutableStateOf(initialGuardianPhone) }
     var joinCode by remember { mutableStateOf("") }
 
-    Scaffold(containerColor = BgWhite) { innerPadding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -69,12 +65,12 @@ fun OnboardingScreen(
             Text(
                 text = "Chào mừng đến với AntiScam",
                 style = MaterialTheme.typography.headlineSmall,
-                color = TextPrimary,
+                color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
                 text = "Chọn vai trò phù hợp cho chiếc điện thoại này. Bạn có thể đổi lại sau trong Cài đặt.",
                 style = MaterialTheme.typography.bodyLarge,
-                color = TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             RoleOptionCard(
@@ -97,7 +93,7 @@ fun OnboardingScreen(
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },
-                    label = { Text("Địa chỉ Backend (link trycloudflare.com hoặc 10.0.2.2)") },
+                    label = { Text("Địa chỉ Backend (link trycloudflare.com)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -127,8 +123,8 @@ fun OnboardingScreen(
                 )
             } else if (selectedRole == AppRole.GUARDIAN) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = SurfaceGray),
-                    border = BorderStroke(1.dp, BorderSlate),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -136,12 +132,12 @@ fun OnboardingScreen(
                         Text(
                             text = "Mã gia đình của bạn: $initialFamilyCode",
                             style = MaterialTheme.typography.titleMedium,
-                            color = BrandPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             text = "Đọc mã 6 số này để nhập trên máy của Cha/Mẹ khi cần ghép nối cùng nhóm.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -160,7 +156,10 @@ fun OnboardingScreen(
                     .fillMaxWidth()
                     .heightIn(min = 56.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
             ) {
                 Text(text = "Bắt đầu sử dụng", style = MaterialTheme.typography.titleMedium)
             }
@@ -185,20 +184,37 @@ private fun RoleOptionCard(
     title: String,
     subtitle: String,
     selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
 ) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFFDBEAFE) else SurfaceGray),
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) BrandPrimary else BorderSlate),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        ),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(imageVector = icon, contentDescription = null, tint = BrandPrimary)
-            Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = TextMuted)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -207,6 +223,6 @@ private fun RoleOptionCard(
 @Composable
 private fun OnboardingPreview() {
     AntiScamTheme {
-        OnboardingScreen("http://10.0.2.2:8000", "Con trai", "0901234567", "482910") { _, _, _, _, _ -> }
+        OnboardingScreen("https://example.trycloudflare.com", "Con trai", "0901234567", "482910") { _, _, _, _, _ -> }
     }
 }
