@@ -75,6 +75,7 @@ fun CheckInputScreen(
     imageDataUri: String?,
     isAnalyzing: Boolean,
     isListeningVoice: Boolean = false,
+    isTranscribingVoice: Boolean = false,
     errorMessage: String?,
     showTopBackButton: Boolean,
     onBack: () -> Unit,
@@ -192,7 +193,7 @@ fun CheckInputScreen(
                     )
                     OutlinedButton(
                         onClick = onStartVoiceInput,
-                        enabled = !isAnalyzing,
+                        enabled = !isAnalyzing && !isTranscribingVoice,
                         colors = if (isListeningVoice) {
                             ButtonDefaults.outlinedButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -209,7 +210,11 @@ fun CheckInputScreen(
                         Icon(imageVector = Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isListeningVoice) "Đang nghe... (Chạm để dừng)" else "Bấm để ghi âm cuộc gọi",
+                            text = when {
+                                isTranscribingVoice -> "Đang bóc tách chữ..."
+                                isListeningVoice -> "Đang ghi âm... (Bấm dừng)"
+                                else -> "Bấm để ghi âm cuộc gọi"
+                            },
                             maxLines = 1,
                             softWrap = false,
                             style = MaterialTheme.typography.titleMedium,
@@ -271,7 +276,7 @@ fun CheckInputScreen(
 
                         OutlinedButton(
                             onClick = onStartVoiceInput,
-                            enabled = !isAnalyzing,
+                            enabled = !isAnalyzing && !isTranscribingVoice,
                             colors = if (isListeningVoice) {
                                 ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -288,7 +293,15 @@ fun CheckInputScreen(
                         ) {
                             Icon(imageVector = Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isListeningVoice) "Dừng" else "Ghi âm", maxLines = 1, softWrap = false)
+                            Text(
+                                text = when {
+                                    isTranscribingVoice -> "Đang xử lý"
+                                    isListeningVoice -> "Dừng"
+                                    else -> "Ghi âm"
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
 
                         OutlinedButton(

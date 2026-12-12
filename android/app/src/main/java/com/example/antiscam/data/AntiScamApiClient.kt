@@ -222,6 +222,32 @@ class AntiScamApiClient {
         }
     }
 
+    suspend fun transcribeAudio(
+        baseUrl: String,
+        apiKey: String,
+        audioDataUri: String,
+        language: String = "vi",
+    ): String = withContext(Dispatchers.IO) {
+        val cleanUrl = normalizeBaseUrl(baseUrl)
+        val payload = JSONObject().apply {
+            put("audioBase64", audioDataUri)
+            put("language", language)
+        }
+        val request = Request.Builder()
+            .url("$cleanUrl/api/transcribe")
+            .header("X-Api-Key", apiKey.trim())
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException(extractError(raw, response.code))
+            }
+            JSONObject(raw).optString("text", "").trim()
+        }
+    }
+
     fun ackAlertSync(baseUrl: String, apiKey: String, requestId: String): Boolean {
         return runCatching {
             val cleanUrl = normalizeBaseUrl(baseUrl)

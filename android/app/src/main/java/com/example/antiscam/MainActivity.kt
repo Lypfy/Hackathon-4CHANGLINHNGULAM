@@ -3,14 +3,13 @@ package com.example.antiscam
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -57,8 +56,11 @@ import com.example.antiscam.ui.theme.AntiScamTheme
 import com.example.antiscam.util.ImageUtils
 import com.example.antiscam.util.TtsHelper
 import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 private enum class ElderRoute {
@@ -72,7 +74,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: LocalStore
     private lateinit var tts: TtsHelper
     private val apiClient = AntiScamApiClient()
-    private var activeSpeechRecognizer: SpeechRecognizer? = null
+    private var activeMediaRecorder: MediaRecorder? = null
+    private var recordingFile: File? = null
 
     private val sharedTextState = mutableStateOf<String?>(null)
     private val sharedImageDataUriState = mutableStateOf<String?>(null)
@@ -131,6 +134,7 @@ class MainActivity : ComponentActivity() {
                 var checkImageDataUri by remember { mutableStateOf<String?>(null) }
                 var isAnalyzing by remember { mutableStateOf(false) }
                 var isListeningVoice by remember { mutableStateOf(false) }
+                var isTranscribingVoice by remember { mutableStateOf(false) }
                 var checkError by remember { mutableStateOf<String?>(null) }
 
                 var activeResult by remember { mutableStateOf<AnalysisResult?>(null) }
@@ -349,132 +353,108 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val voiceLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.StartActivityForResult(),
-                ) { res ->
-                    if (res.resultCode == RESULT_OK) {
-                        val spoken = res.data
-                            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                            ?.firstOrNull()
-                            ?.trim()
-                        if (!spoken.isNullOrBlank()) {
-                            checkText = spoken
-                            checkError = null
-                            if (settings.role == AppRole.ELDER) {
-                                elderRoute = ElderRoute.CHECK
-                            }
-                        } else {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Chưa nghe rõ nội dung, vui lòng nói lại gần mic hơn.",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    } else if (res.resultCode != RESULT_CANCELED) {
+                val stopAndTranscribeRecording: () -> Unit = {
+                    val recorder = activeMediaRecorder
+                    val outFile = recordingFile
+                    activeMediaRecorder = null
+                    isListeningVoice = false
+
+                    val stopOk = runCatching {
+                        recorder?.stop()
+                    }.isSuccess
+                    runCatching { recorder?.release() }
+
+                    if (!stopOk || outFile == null || !outFile.exists() || outFile.length() < 1200L) {
+                        runCatching { outFile?.delete() }
                         Toast.makeText(
                             this@MainActivity,
-                            "Không nhận diện được giọng nói (mã ${res.resultCode}). Kiểm tra mic hoặc giọng nói Google.",
-                            Toast.LENGTH_LONG,
+                            "Đoạn ghi âm quá ngắn hoặc chưa thu được tiếng, hãy giữ lâu hơn một chút nhé.",
+                            Toast.LENGTH_SHORT,
                         ).show()
+                    } else {
+                        scope.launch {
+                            isTranscribingVoice = true
+                            checkError = null
+                            try {
+                                val audioDataUri = withContext(Dispatchers.IO) {
+                                    val bytes = outFile.readBytes()
+                                    outFile.delete()
+                                    "data:audio/mp4;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                }
+                                val transcribed = apiClient.transcribeAudio(
+                                    baseUrl = settings.serverUrl,
+                                    apiKey = settings.apiKey,
+                                    audioDataUri = audioDataUri,
+                                    language = "vi",
+                                )
+                                if (transcribed.isNotBlank()) {
+                                    checkText = transcribed
+                                } else {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Không nghe thấy lời nói rõ ràng trong đoạn ghi âm.",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            } catch (err: Exception) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    err.message ?: "Chưa bóc tách được giọng nói. Kiểm tra kết nối máy chủ.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            } finally {
+                                isTranscribingVoice = false
+                            }
+                        }
                     }
                 }
 
-                val startInAppSpeech: () -> Unit = {
+                val toggleMediaRecording: () -> Unit = {
                     if (isListeningVoice) {
-                        activeSpeechRecognizer?.stopListening()
-                        isListeningVoice = false
-                    } else if (SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
-                        val recognizer = activeSpeechRecognizer ?: SpeechRecognizer.createSpeechRecognizer(this@MainActivity).also {
-                            activeSpeechRecognizer = it
-                        }
-                        recognizer.setRecognitionListener(
-                            object : RecognitionListener {
-                                override fun onReadyForSpeech(params: Bundle?) {
-                                    isListeningVoice = true
-                                }
-
-                                override fun onBeginningOfSpeech() = Unit
-                                override fun onRmsChanged(rmsdB: Float) = Unit
-                                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                                override fun onEndOfSpeech() {
-                                    isListeningVoice = false
-                                }
-
-                                override fun onError(error: Int) {
-                                    isListeningVoice = false
-                                    if (error == SpeechRecognizer.ERROR_CLIENT) return
-                                    val msg = when (error) {
-                                        SpeechRecognizer.ERROR_NO_MATCH -> "Chưa nghe rõ, bạn nói chậm và gần mic hơn nhé."
-                                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa thấy giọng nói, hãy bấm Ghi âm và nói lại."
-                                        SpeechRecognizer.ERROR_AUDIO -> "Không thu được âm thanh từ micro."
-                                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Cần cấp quyền Micro để ghi âm."
-                                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                                            "Mạng yếu nên chưa nhận diện được giọng nói."
-                                        else -> "Không nhận diện được giọng nói (mã $error)."
-                                    }
-                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                                }
-
-                                override fun onResults(results: Bundle?) {
-                                    isListeningVoice = false
-                                    val spoken = results
-                                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                        ?.firstOrNull()
-                                        ?.trim()
-                                    if (!spoken.isNullOrBlank()) {
-                                        checkText = spoken
-                                        checkError = null
-                                    } else {
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Chưa nghe rõ nội dung, vui lòng nói lại gần mic hơn.",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                }
-
-                                override fun onPartialResults(partialResults: Bundle?) {
-                                    val partial = partialResults
-                                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                        ?.firstOrNull()
-                                        ?.trim()
-                                    if (!partial.isNullOrBlank()) {
-                                        checkText = partial
-                                    }
-                                }
-
-                                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-                            },
-                        )
-                        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
-                            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                        stopAndTranscribeRecording()
+                    } else if (!isTranscribingVoice) {
+                        runCatching { activeMediaRecorder?.release() }
+                        activeMediaRecorder = null
+                        val targetFile = File(cacheDir, "voice_check_${System.currentTimeMillis()}.m4a")
+                        recordingFile = targetFile
+                        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            MediaRecorder(this@MainActivity)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            MediaRecorder()
                         }
                         runCatching {
+                            recorder.apply {
+                                setAudioSource(MediaRecorder.AudioSource.MIC)
+                                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                                setAudioSamplingRate(16000)
+                                setAudioEncodingBitRate(32000)
+                                setMaxDuration(45_000)
+                                setOutputFile(targetFile.absolutePath)
+                                setOnInfoListener { _, what, _ ->
+                                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED && isListeningVoice) {
+                                        stopAndTranscribeRecording()
+                                    }
+                                }
+                                prepare()
+                                start()
+                            }
+                            activeMediaRecorder = recorder
                             isListeningVoice = true
-                            recognizer.startListening(speechIntent)
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Đang ghi âm, nói xong hãy bấm lại để dừng.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }.onFailure { err ->
+                            runCatching { recorder.release() }
+                            runCatching { targetFile.delete() }
+                            activeMediaRecorder = null
                             isListeningVoice = false
                             Toast.makeText(
                                 this@MainActivity,
-                                "Không khởi động được micro: ${err.message}",
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                    } else {
-                        val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN")
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Kể lại nội dung người lạ vừa nói...")
-                        }
-                        runCatching { voiceLauncher.launch(voiceIntent) }.onFailure {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Máy chưa hỗ trợ nhận diện giọng nói. Hãy bật ứng dụng Google.",
+                                "Không mở được micro: ${err.message}",
                                 Toast.LENGTH_LONG,
                             ).show()
                         }
@@ -485,7 +465,7 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.RequestPermission(),
                 ) { granted ->
                     if (granted) {
-                        startInAppSpeech()
+                        toggleMediaRecording()
                     } else {
                         Toast.makeText(
                             this@MainActivity,
@@ -497,7 +477,7 @@ class MainActivity : ComponentActivity() {
 
                 val launchVoiceInput: () -> Unit = {
                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        startInAppSpeech()
+                        toggleMediaRecording()
                     } else {
                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
@@ -759,6 +739,7 @@ class MainActivity : ComponentActivity() {
                         checkImageDataUri = checkImageDataUri,
                         isAnalyzing = isAnalyzing,
                         isListeningVoice = isListeningVoice,
+                        isTranscribingVoice = isTranscribingVoice,
                         checkError = checkError,
                         onTextChange = { checkText = it },
                         onOpenImageCapture = { showCameraScreen = true },
@@ -805,6 +786,7 @@ class MainActivity : ComponentActivity() {
                             imageDataUri = checkImageDataUri,
                             isAnalyzing = isAnalyzing,
                             isListeningVoice = isListeningVoice,
+                            isTranscribingVoice = isTranscribingVoice,
                             errorMessage = checkError,
                             showTopBackButton = true,
                             onBack = { elderRoute = ElderRoute.HOME },
@@ -855,8 +837,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        activeSpeechRecognizer?.destroy()
-        activeSpeechRecognizer = null
+        runCatching { activeMediaRecorder?.release() }
+        activeMediaRecorder = null
+        runCatching { recordingFile?.delete() }
         tts.shutdown()
         super.onDestroy()
     }

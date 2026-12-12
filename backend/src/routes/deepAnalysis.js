@@ -14,6 +14,7 @@ import { checkBlacklist, checkDbHealth, listScenarios, listTextRules, logCheck, 
 import { createAlertCoordinator } from "../services/alertCoordinator.js";
 import { isFcmConfigured, sendAlertPush } from "../services/fcmService.js";
 import { getAlertSmsStatus, sendAlertSms } from "../services/smsService.js";
+import { TranscribeError, transcribeAudio } from "../services/transcribeService.js";
 import { ImageScanError, readAnalysisImage } from "../utils/imageInput.js";
 import { getRequestMeta, saveRequestMeta } from "../utils/requestCache.js";
 import { extractPhonesAndAccounts, extractUrls } from "../utils/textExtract.js";
@@ -88,6 +89,7 @@ const services = {
   getAlertSmsStatus,
   sendAlertPush,
   isFcmConfigured,
+  transcribeAudio,
   checkDbHealth,
   logCheck,
   logSms,
@@ -144,6 +146,7 @@ export function createDeepAnalysisRouter(options = {}) {
       "/analyze",
       "/analyze-batch",
       "/analyze-links",
+      "/transcribe",
       "/settings/recipients",
       "/devices/push-token",
       "/alert",
@@ -223,6 +226,18 @@ export function createDeepAnalysisRouter(options = {}) {
       recipients: runtimeRecipients,
       custom: true,
     });
+  });
+
+  router.post("/transcribe", requireApiKey, parseJson, async (request, response) => {
+    try {
+      const result = await deps.transcribeAudio(request.body ?? {});
+      return response.set("Cache-Control", "no-store").json(result);
+    } catch (error) {
+      if (error instanceof TranscribeError) {
+        return response.status(error.status).json({ detail: error.message });
+      }
+      throw error;
+    }
   });
 
   router.post("/analyze", requireApiKey, parseJson, async (request, response) => {
