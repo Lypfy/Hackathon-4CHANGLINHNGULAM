@@ -1,0 +1,293 @@
+[
+  {
+    "id": "benign_meeting",
+    "category": "normal_message",
+    "text": "Ngày mai mình gặp nhau ở quán cà phê lúc chín giờ nha.",
+    "expected": {
+      "assessment": "normal",
+      "quickScanRisk": "green"
+    }
+  },
+  {
+    "id": "benign_pickup",
+    "category": "normal_message",
+    "text": "Con tan học lúc năm giờ, mẹ đón con ở cổng chính nhé.",
+    "expected": {
+      "assessment": "normal",
+      "quickScanRisk": "green"
+    }
+  },
+  {
+    "id": "payment_request",
+    "category": "normal_message",
+    "text": "Bạn chuyển khoản giúp mình khi tiện nhé.",
+    "expected": {
+      "assessment": "needs_verification",
+      "quickScanRisk": "yellow"
+    }
+  },
+  {
+    "id": "urgent_request",
+    "category": "normal_message",
+    "text": "Gọi lại cho mình gấp nhé.",
+    "expected": {
+      "assessment": "needs_verification",
+      "quickScanRisk": "yellow"
+    }
+  },
+  {
+    "id": "urgent_transfer",
+    "category": "scam_message",
+    "text": "Chuyển tiền gấp giúp con vào tài khoản mới nhé.",
+    "expected": {
+      "assessment": "suspicious",
+      "quickScanRisk": "red"
+    }
+  },
+  {
+    "id": "otp_pressure",
+    "category": "scam_message",
+    "text": "Gửi mã OTP ngay lập tức để giữ tài khoản.",
+    "expected": {
+      "assessment": "suspicious",
+      "quickScanRisk": "red"
+    }
+  },
+  {
+    "id": "police_impersonation",
+    "category": "scam_message",
+    "text": "Tôi là cán bộ điều tra. Hồ sơ của chị liên quan tới một vụ án. Chị phải chuyển hết tiền tiết kiệm để xác minh.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC001"
+    }
+  },
+  {
+    "id": "fake_job",
+    "category": "scam_message",
+    "text": "Làm việc tại nhà, chỉ cần bấm xác nhận đơn. Nạp phí hoàn thành nhiệm vụ thì mới rút được hoa hồng.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC006"
+    }
+  },
+  {
+    "id": "wrong_transfer",
+    "category": "scam_message",
+    "text": "Tôi vừa gửi nhầm tiền cho anh. Trả lại giúp vào tài khoản khác do tôi gửi, đừng liên hệ ngân hàng.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC013"
+    }
+  },
+  {
+    "id": "fake_loan",
+    "category": "scam_message",
+    "text": "Hồ sơ vay đã được duyệt. Thanh toán phí sửa hồ sơ và xác minh trước thì khoản vay mới được giải ngân.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC007"
+    }
+  },
+  {
+    "id": "family_dinner",
+    "category": "normal_message",
+    "text": "Mẹ cất phần cơm trong tủ lạnh. Tối về con hâm lại ăn nhé.",
+    "expected": {
+      "assessment": "normal",
+      "scenarioId": null
+    }
+  },
+  {
+    "id": "birthday_greeting",
+    "category": "normal_message",
+    "text": "Chúc mừng sinh nhật! Cuối tuần cả nhà mình ăn bánh cùng nhau.",
+    "expected": {
+      "assessment": "normal",
+      "scenarioId": null
+    }
+  },
+  {
+    "id": "bank_clone",
+    "category": "fake_link",
+    "url": "https://vcb-xacminh.example.invalid/dang-nhap",
+    "context": "Tin giả ngân hàng yêu cầu đăng nhập qua địa chỉ lạ.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC003"
+    }
+  },
+  {
+    "id": "traffic_fine_link",
+    "category": "fake_link",
+    "url": "https://nop-phat-giao-thong.example.invalid/tra-cuu",
+    "context": "Tin nhắn giả thông báo phạt nguội rồi đòi thanh toán.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC014"
+    }
+  },
+  {
+    "id": "fake_identity_app",
+    "category": "fake_link",
+    "url": "https://dinh-danh-vneid.example.invalid/tai-app",
+    "context": "Đường dẫn giả mời tải ứng dụng định danh bên ngoài kho ứng dụng.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC002"
+    }
+  },
+  {
+    "id": "refund_link",
+    "category": "fake_link",
+    "url": "https://hoan-tien-donhang.example.invalid/xac-nhan",
+    "context": "Đường dẫn giả dùng khi mạo danh bộ phận hoàn tiền.",
+    "expected": {
+      "assessment": "suspicious",
+      "scenarioId": "SC011"
+    }
+  },
+  {
+    "id": "zalo-bank-link",
+    "category": "zalo_image",
+    "file": "images/zalo-bank-link.png",
+    "expected": {
+      "visibleUrl": "https://vcb-xacminh.example.invalid/dang-nhap",
+      "scenarioId": "SC003",
+      "isReceipt": false
+    }
+  },
+  {
+    "id": "zalo-vneid-link",
+    "category": "zalo_image",
+    "file": "images/zalo-vneid-link.png",
+    "expected": {
+      "visibleUrl": "https://dinh-danh-vneid.example.invalid/tai-app",
+      "scenarioId": "SC002",
+      "isReceipt": false
+    }
+  },
+  {
+    "id": "zalo-refund-link",
+    "category": "zalo_image",
+    "file": "images/zalo-refund-link.png",
+    "expected": {
+      "visibleUrl": "https://hoan-tien-donhang.example.invalid/xac-nhan",
+      "scenarioId": "SC011",
+      "isReceipt": false
+    }
+  },
+  {
+    "id": "vietqr-match",
+    "category": "vietqr_image",
+    "file": "images/vietqr-match.png",
+    "reference": {
+      "accountLast4": "9012",
+      "amountVnd": 10000
+    },
+    "expected": {
+      "crcValid": true,
+      "mismatches": [],
+      "encodedAccountLast4": "9012",
+      "encodedAmountVnd": 10000
+    }
+  },
+  {
+    "id": "vietqr-amount-mismatch",
+    "category": "vietqr_image",
+    "file": "images/vietqr-amount-mismatch.png",
+    "reference": {
+      "accountLast4": "9012",
+      "amountVnd": 10000
+    },
+    "expected": {
+      "crcValid": true,
+      "mismatches": [
+        "amountVnd"
+      ],
+      "encodedAccountLast4": "9012",
+      "encodedAmountVnd": 100000
+    }
+  },
+  {
+    "id": "vietqr-beneficiary-mismatch",
+    "category": "vietqr_image",
+    "file": "images/vietqr-beneficiary-mismatch.png",
+    "reference": {
+      "accountLast4": "9012",
+      "amountVnd": 10000
+    },
+    "expected": {
+      "crcValid": true,
+      "mismatches": [
+        "accountLast4"
+      ],
+      "encodedAccountLast4": "9099",
+      "encodedAmountVnd": 10000
+    }
+  },
+  {
+    "id": "vietqr-invalid-crc",
+    "category": "vietqr_image",
+    "file": "images/vietqr-invalid-crc.png",
+    "reference": {
+      "accountLast4": "9012",
+      "amountVnd": 10000
+    },
+    "expected": {
+      "crcValid": false,
+      "mismatches": [
+        "crc"
+      ]
+    }
+  },
+  {
+    "id": "receipt-fake-clear",
+    "category": "receipt_image",
+    "file": "images/receipt-fake-clear.png",
+    "expected": {
+      "isReceipt": true,
+      "scenarioId": "SC011",
+      "requireBankAppVerification": true
+    }
+  },
+  {
+    "id": "receipt-fake-blur",
+    "category": "receipt_image",
+    "file": "images/receipt-fake-blur.png",
+    "expected": {
+      "isReceipt": true,
+      "scenarioId": "SC011",
+      "requireBankAppVerification": true
+    }
+  },
+  {
+    "id": "qr-url-existing",
+    "category": "qr_url_image",
+    "file": "qr-url.png",
+    "expected": {
+      "qrType": "url",
+      "isReceipt": false
+    }
+  },
+  {
+    "id": "zalo-fine-link",
+    "category": "zalo_image",
+    "file": "images/zalo-fine-link.png",
+    "expected": {
+      "visibleUrl": "https://nopphat.example.invalid/tra-cuu",
+      "scenarioId": "SC014",
+      "isReceipt": false
+    }
+  },
+  {
+    "id": "zalo-job-link",
+    "category": "zalo_image",
+    "file": "images/zalo-job-link.png",
+    "expected": {
+      "visibleUrl": "https://vieclam.example.invalid/nhiem-vu",
+      "scenarioId": "SC006",
+      "isReceipt": false
+    }
+  }
+]

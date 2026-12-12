@@ -2,22 +2,21 @@ import { imageSize } from "image-size";
 import { Jimp } from "jimp";
 
 export const imageTypes = ["image/png", "image/jpeg"];
-const mimeByType: Partial<Record<string, string>> = { png: "image/png", jpg: "image/jpeg" };
+const mimeByType = new Map([["png", "image/png"], ["jpg", "image/jpeg"]]);
 const MAX_PIXELS = 8_000_000;
 
 export class ImageScanError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
+  constructor(status, message) {
     super(message);
     this.status = status;
   }
 }
 
-export type ScanImage = Awaited<ReturnType<typeof Jimp.read>>;
+/** @typedef {Awaited<ReturnType<typeof Jimp.read>>} ScanImage */
 
-export async function readImage(buffer: Buffer, mimeType: string): Promise<ScanImage> {
-  let dimensions: ReturnType<typeof imageSize>;
+/** @param {Buffer} buffer @param {string} mimeType @returns {Promise<ScanImage>} */
+export async function readImage(buffer, mimeType) {
+  let dimensions;
   try {
     dimensions = imageSize(buffer);
   } catch {
@@ -25,7 +24,7 @@ export async function readImage(buffer: Buffer, mimeType: string): Promise<ScanI
   }
 
   const { width, height, type } = dimensions;
-  if (!type || mimeByType[type] !== mimeType) {
+  if (!type || mimeByType.get(type) !== mimeType) {
     throw new ImageScanError(415, "Nội dung ảnh phải đúng định dạng PNG hoặc JPEG.");
   }
   if (!width || !height || width * height > MAX_PIXELS) {

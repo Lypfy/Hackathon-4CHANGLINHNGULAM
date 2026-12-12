@@ -1,17 +1,18 @@
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 
-import { createWorker, type Worker } from "tesseract.js";
+import { createWorker } from "tesseract.js";
 
-import { ImageScanError, type ScanImage } from "../utils/imageInput.ts";
+import { ImageScanError } from "../utils/imageInput.js";
 
 const require = createRequire(import.meta.url);
 let ocrBusy = false;
 
-export async function readText(image: ScanImage): Promise<string> {
+/** @param {import('../utils/imageInput.js').ScanImage} image */
+export async function readText(image) {
   if (ocrBusy) throw new ImageScanError(429, "Đang đọc một ảnh khác. Hãy thử lại sau.");
   ocrBusy = true;
-  let worker: Worker | undefined;
+  let worker;
   try {
     const language = require.resolve("@tesseract.js-data/vie/4.0.0_best_int/vie.traineddata.gz");
     worker = await createWorker("vie", 1, { langPath: dirname(language), cacheMethod: "none" });
