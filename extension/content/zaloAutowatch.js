@@ -1,25 +1,39 @@
 (() => {
   const SELECTORS = window.ZALO_SELECTORS || {
     chatContainer: "#messageViewContainer",
-    messageItem: "[data-id^='div_ReceivedMsg'], .chat-message",
+    messageItem:
+      "[data-id^='div_ReceivedMsg'], .chat-message:not([data-id^='div_SentMsg']):not(.me)",
     messageText: "[data-id='div_ReceivedMsg_Text'], .text",
   };
 
-  const MAX_QUEUE = 5;
-  const MIN_INTERVAL_MS = 2000;
-  const RISK_KEYWORDS_RE =
-    /(otp|công an|cong an|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|nhận thưởng|nhan thuong|việc nhẹ|viec nhe|cài app|cai app|định danh|dinh danh|vneid|gấp|khẩn|chuyen gap|can gap|giấy tờ|giay to|mượn tiền|muon tien|vay tiền|vay tien|nạp thẻ|nap the|tài khoản|tai khoan|xác minh|xac minh)/i;
+  const HEADER_TITLE_SELECTOR =
+    "header .header-title, .thread-chat-title, [data-id='div_Main_TabHeader'] .header-title";
+  const MAX_BATCH_ITEMS = 6;
+  const RECENT_SCAN_COUNT = 8;
+  const DEBOUNCE_MS = 350;
+  const MIN_INTERVAL_MS = 800;
+  const MAX_CACHE_ENTRIES = 100;
+
+  const SENSITIVE_RE =
+    /(otp|mật khẩu|mat khau|password|mã pin|ma pin|căn cước|can cuoc|cccd|cmnd|hộ chiếu|ho chieu|giấy tờ|giay to|sinh trắc|sinh trac|khuôn mặt|khuon mat|vneid|định danh|dinh danh|công an|cong an|tòa án|toa an|viện kiểm sát|vien kiem sat|thuế|nộp phạt|nop phat|bưu phẩm|buu pham|khóa tài khoản|khoa tai khoan|khóa thẻ|khoa the|ngân hàng|ngan hang|số dư|so du|chuyển khoản|chuyen khoan|chuyển tiền|chuyen tien|mượn tiền|muon tien|vay tiền|vay tien|trả tiền|tra tien|nạp thẻ|nap the|tài khoản|tai khoan|xác minh|xac minh|nhận thưởng|nhan thuong|trúng thưởng|trung thuong|hoa hồng|hoa hong|việc nhẹ|viec nhe|đầu tư|dau tu|cài app|cai app|gấp|khẩn|chuyen gap|can gap)/i;
   const URL_RE =
     /(https?:\/\/[^\s]+|\b[a-z0-9-]+\.(com|vn|net|top|xyz|info|vip|club)(\.[a-z]{2,})?\b)/i;
   const PHONE_RE = /(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/;
   const STK_RE =
     /(?:stk|số tài khoản|so tai khoan|ck|chuyển khoản|chuyen khoan)[^\d]{0,20}\d{8,19}\b|\b\d{8,19}[^\d]{0,20}(?:stk|số tài khoản|so tai khoan|ck|chuyển khoản|chuyen khoan)/i;
+  const TRIVIAL_RE =
+    /^(ok|oke|okay|dạ|da|ừ|ờ|uh|uhm|vâng|vang|alo|hi|hello|haha|hihi|hehe|cảm ơn|cam on|thank|thanks|ăn cơm chưa|an com chua|được rồi|duoc roi)[!.?~ ]*$/i;
 
   let autowatchEnabled = false;
+  let observer = null;
+  let debounceTimer = null;
+  let inFlight = false;
   let lastRequestAt = 0;
-  let queueTimer = null;
-  const queue = [];
-  const seenHashes = new Set();
+  let chatEpoch = 0;
+  let currentChatKey = null;
+
+  const pendingBatch = [];
+  const resultCache = new Map();
   const observedNodes = new WeakSet();
 
   function hashText(text) {
@@ -31,14 +45,45 @@
     return (h >>> 0).toString(16);
   }
 
-  function passesLocalFilter(text) {
-    if (!text || text.length < 4) return false;
+  function rememberResult(hash, result) {
+    if (!result) return;
+    if (resultCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = resultCache.keys().next().value;
+      if (oldest !== undefined) resultCache.delete(oldest);
+    }
+    resultCache.set(hash, result);
+  }
+
+  function sendRuntimeMessage(payload, callback) {
+    if (!chrome.runtime?.id) {
+      observer?.disconnect();
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(payload, (response) => {
+        if (chrome.runtime.lastError) {
+          callback?.(null);
+          return;
+        }
+        callback?.(response);
+      });
+    } catch {
+      observer?.disconnect();
+    }
+  }
+
+  function hasDirectSignal(text) {
     return (
       URL_RE.test(text) ||
       STK_RE.test(text) ||
       PHONE_RE.test(text) ||
-      RISK_KEYWORDS_RE.test(text)
+      SENSITIVE_RE.test(text)
     );
+  }
+
+  function passesLocalFilter(text) {
+    if (!text || text.length < 3 || TRIVIAL_RE.test(text)) return false;
+    return hasDirectSignal(text) || text.length >= 12;
   }
 
   function extractMessageText(node) {
@@ -98,33 +143,71 @@
       : "Đáng ngờ – hãy xác minh trước khi làm theo";
   }
 
-  function processQueue() {
-    if (queueTimer) {
-      clearTimeout(queueTimer);
-      queueTimer = null;
-    }
-    if (!autowatchEnabled || queue.length === 0) return;
+  function scheduleFlush(delayMs = DEBOUNCE_MS) {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(flushBatch, delayMs);
+  }
+
+  function flushBatch() {
+    debounceTimer = null;
+    if (!autowatchEnabled || pendingBatch.length === 0 || inFlight) return;
 
     const elapsed = Date.now() - lastRequestAt;
     if (elapsed < MIN_INTERVAL_MS) {
-      queueTimer = setTimeout(processQueue, MIN_INTERVAL_MS - elapsed);
+      scheduleFlush(MIN_INTERVAL_MS - elapsed);
       return;
     }
 
-    const item = queue.shift();
+    if (pendingBatch.length > MAX_BATCH_ITEMS) {
+      const overflow = pendingBatch.splice(
+        0,
+        pendingBatch.length - MAX_BATCH_ITEMS,
+      );
+      overflow.forEach((item) => item.nodes.forEach(clearMessageStyle));
+    }
+
+    const items = pendingBatch.splice(0, MAX_BATCH_ITEMS);
+    const combinedText = items.map((i) => i.text).join("\n");
+    const batchEpoch = chatEpoch;
+    inFlight = true;
     lastRequestAt = Date.now();
 
-    chrome.runtime.sendMessage(
-      { type: "AUTOWATCH_ANALYZE", text: item.text },
+    sendRuntimeMessage(
+      {
+        type: "AUTOWATCH_ANALYZE",
+        text: combinedText,
+        commit: false,
+      },
       (response) => {
-        if (chrome.runtime.lastError || !response?.ok || !response.result) {
-          clearMessageStyle(item.node);
-          processQueue();
+        inFlight = false;
+        if (!response?.ok || !response.result) {
+          items.forEach((item) => item.nodes.forEach(clearMessageStyle));
+          if (pendingBatch.length > 0) scheduleFlush(200);
           return;
         }
+
         const { result } = response;
-        attachMessageBadge(item.node, result);
-        processQueue();
+        if (result.level === "GREEN") {
+          items.forEach((item) => {
+            rememberResult(item.hash, result);
+            item.nodes.forEach(clearMessageStyle);
+          });
+        } else {
+          const hasAnyDirect = items.some((i) => i.direct);
+          items.forEach((item) => {
+            if (!hasAnyDirect || item.direct || items.length === 1) {
+              rememberResult(item.hash, result);
+              item.nodes.forEach((n) => attachMessageBadge(n, result));
+            } else {
+              item.nodes.forEach(clearMessageStyle);
+            }
+          });
+          if (batchEpoch === chatEpoch) {
+            sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result });
+          }
+        }
+
+        if (pendingBatch.length > 0) scheduleFlush(200);
       },
     );
   }
@@ -137,29 +220,86 @@
     if (!passesLocalFilter(text)) return;
 
     const hash = hashText(text);
-    if (seenHashes.has(hash)) return;
-    seenHashes.add(hash);
-
-    if (queue.length >= MAX_QUEUE) {
-      const dropped = queue.shift();
-      if (dropped) clearMessageStyle(dropped.node);
+    const cached = resultCache.get(hash);
+    if (cached) {
+      attachMessageBadge(node, cached);
+      if (cached.level === "RED" || cached.level === "YELLOW") {
+        sendRuntimeMessage({ type: "AUTOWATCH_RESTORE", result: cached });
+      }
+      return;
     }
+
+    const existing = pendingBatch.find((item) => item.hash === hash);
+    if (existing) {
+      if (!existing.nodes.includes(node)) {
+        attachMessageBadge(node, null);
+        existing.nodes.push(node);
+      }
+      return;
+    }
+
     attachMessageBadge(node, null);
-    queue.push({ node, text });
-    processQueue();
+    pendingBatch.push({
+      nodes: [node],
+      text,
+      hash,
+      direct: hasDirectSignal(text),
+    });
+    scheduleFlush();
   }
 
-  function markExistingMessages() {
-    document.querySelectorAll(SELECTORS.messageItem).forEach((node) => {
-      observedNodes.add(node);
-    });
+  function getContainerMessages() {
+    return [...document.querySelectorAll(SELECTORS.messageItem)].filter((n) =>
+      n.closest(SELECTORS.chatContainer),
+    );
+  }
+
+  function scanRecentInContainer() {
+    if (!autowatchEnabled) return;
+    const all = getContainerMessages();
+    all.slice(0, -RECENT_SCAN_COUNT).forEach((n) => observedNodes.add(n));
+    all.slice(-RECENT_SCAN_COUNT).forEach(enqueueMessage);
+  }
+
+  function getChatKey() {
+    const titleEl = document.querySelector(HEADER_TITLE_SELECTOR);
+    return titleEl?.textContent?.trim() || null;
+  }
+
+  function resetForChatSwitch(nextKey) {
+    currentChatKey = nextKey;
+    chatEpoch += 1;
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    while (pendingBatch.length > 0) {
+      const item = pendingBatch.pop();
+      if (item) item.nodes.forEach(clearMessageStyle);
+    }
+    sendRuntimeMessage({ type: "AUTOWATCH_RESET" });
   }
 
   function startObserver() {
-    markExistingMessages();
+    currentChatKey = getChatKey();
 
-    const observer = new MutationObserver((mutations) => {
+    observer = new MutationObserver((mutations) => {
+      if (!chrome.runtime?.id) {
+        observer.disconnect();
+        return;
+      }
+
+      const nextKey = getChatKey();
+      const switchedByHeader =
+        nextKey && nextKey !== currentChatKey && currentChatKey !== null;
+      if (switchedByHeader) {
+        resetForChatSwitch(nextKey);
+      } else if (nextKey && currentChatKey === null) {
+        currentChatKey = nextKey;
+      }
+
       if (!autowatchEnabled) return;
+
       const batch = [];
       for (const mutation of mutations) {
         for (const added of mutation.addedNodes) {
@@ -177,12 +317,20 @@
           }
         }
       }
+
       if (batch.length > 3) {
-        batch.slice(0, -8).forEach((n) => observedNodes.add(n));
-        batch.slice(-8).forEach(enqueueMessage);
+        if (!switchedByHeader) resetForChatSwitch(nextKey);
+        batch
+          .slice(0, -RECENT_SCAN_COUNT)
+          .forEach((n) => observedNodes.add(n));
+        batch.slice(-RECENT_SCAN_COUNT).forEach(enqueueMessage);
         return;
       }
+
       batch.forEach(enqueueMessage);
+      if (switchedByHeader && batch.length === 0) {
+        setTimeout(scanRecentInContainer, 150);
+      }
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
@@ -190,11 +338,14 @@
 
   chrome.storage.local.get({ autowatchEnabled: false }, (data) => {
     autowatchEnabled = Boolean(data.autowatchEnabled);
+    if (autowatchEnabled) scanRecentInContainer();
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === "local" && changes.autowatchEnabled) {
       autowatchEnabled = Boolean(changes.autowatchEnabled.newValue);
+      if (autowatchEnabled) scanRecentInContainer();
+      else resetForChatSwitch(currentChatKey);
     }
   });
 
