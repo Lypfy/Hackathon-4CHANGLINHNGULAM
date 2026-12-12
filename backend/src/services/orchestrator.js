@@ -213,6 +213,13 @@ export async function runAnalysis(input, deps = {}) {
     severity: local.risk === "red" ? "critical" : "warning",
     message,
   }));
+  if (aiReport?.level === "RED" || aiReport?.level === "YELLOW") {
+    (aiReport.redFlags ?? []).filter(Boolean).forEach((message, index) => localReasons.push({
+      code: `AI_FLAG_${index + 1}`,
+      severity: "info",
+      message,
+    }));
+  }
   if (image && !ocrText && !qrReport?.found) {
     localReasons.push({ code: "IMAGE_UNREADABLE", severity: "warning", message: "Chưa đọc được chữ hoặc mã QR trong ảnh." });
   }

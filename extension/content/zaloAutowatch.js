@@ -498,10 +498,13 @@
 
     const applyItemResult = (item, result) => {
       rememberCache(resultCache, item.hash, result);
+      if (!autowatchEnabled || batchEpoch !== chatEpoch) return;
+      const currentNodes = item.nodes.filter(node =>
+        node.isConnected && extractMessageText(node) === item.text);
       if (result.level === "GREEN") {
-        item.nodes.forEach(clearMessageStyle);
+        currentNodes.forEach(clearMessageStyle);
       } else {
-        item.nodes.forEach((n) => attachMessageBadge(n, result, item.text, true));
+        currentNodes.forEach((n) => attachMessageBadge(n, result, item.text, true));
       }
     };
 
@@ -565,8 +568,8 @@
     inspectMessageImages(node);
 
     const text = extractMessageText(node);
-    const entry = window.linkContext?.capture(node,text,currentChatKey);
-    if (entry?.urls.length || observedTextNodes.get(node) === text) return;
+    window.linkContext?.capture(node,text,currentChatKey);
+    if (observedTextNodes.get(node) === text) return;
     observedTextNodes.set(node,text);
     if (isMessageDismissed(node)) return;
     if (!passesLocalFilter(text)) return;

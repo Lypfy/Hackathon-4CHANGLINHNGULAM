@@ -24,7 +24,9 @@
 
   function passesLocalFilter(text) {
     if (!text || text.length < 3 || TRIVIAL_RE.test(text)) return false;
-    return hasDirectSignal(text) || (text.length >= 10 && ACTION_PROMPT_RE.test(text));
+    const normalized = text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
+    const prizeOrDeposit = /dat coc|tien coc|dong phi|phi thu tuc|phi nhan (?:qua|thuong|xe)|nhan xe|trung.{0,35}(?:chiec|xe|giai|thuong)/.test(normalized);
+    return hasDirectSignal(text) || prizeOrDeposit || (text.length >= 10 && ACTION_PROMPT_RE.test(text));
   }
 
   function buildActionButton(label, tone, onClick) {

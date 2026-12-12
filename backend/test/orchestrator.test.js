@@ -16,6 +16,23 @@ const offlineDeps = {
   checkBlacklist: async () => [],
 };
 
+test("full message results include both concrete AI findings and URL findings", async () => {
+  const result = await runAnalysis({
+    source:"autowatch",
+    text:"Anh bên ngân hàng, tài khoản gặp vấn đề, còn 5 phút. https://bank-login.example",
+  },{
+    ...offlineDeps,
+    analyzeUrl:async url=>({url,domain:"bank-login.example",reasons:[
+      {code:"URL_TYPOSQUAT",severity:"critical",message:"Tên miền gần giống ngân hàng."},
+    ]}),
+    analyzeWithAi:async()=>({level:"RED",confidence:0.95,usedDocIds:[],extracted:{},
+      redFlags:["Tự xưng nhân viên ngân hàng và thúc giục xử lý tài khoản trong 5 phút."]}),
+  });
+  assert.equal(result.level,"RED");
+  assert.ok(result.reasons.some(reason=>reason.code==="URL_TYPOSQUAT"));
+  assert.ok(result.reasons.some(reason=>reason.code==="AI_FLAG_1" && reason.message.includes("5 phút")));
+});
+
 test("ordinary reminders stay GREEN while mixed dangerous requests still trigger RED", async () => {
   for (const text of ["Đừng gữi OTP nha", "Không chia sẻ mật khẩu cho người lạ.", "Chiều nay mình gặp ở thư viện nhé.", "đi gấp nha bạn", "Gọi lại cho mình gấp nhé."]) {
     const result = await runAnalysis({ source: "sidepanel", text }, offlineDeps);

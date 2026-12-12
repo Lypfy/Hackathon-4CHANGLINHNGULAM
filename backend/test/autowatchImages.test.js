@@ -4,7 +4,7 @@ import vm from "node:vm";
 import test from "node:test";
 
 // Run the actual content script with controlled image load events and runtime replies.
-function createHarness() {
+function createHarness({ linkCapture } = {}) {
   class Element {
     constructor() {
       this.children = [];
@@ -23,6 +23,11 @@ function createHarness() {
     get textContent() { return this.text + this.children.map(child => child.textContent).join(" "); }
     set textContent(value) { this.text = value; }
     setAttribute() {}
+    getAttribute() { return null; }
+    removeAttribute() {}
+    matches(selector) { return selector.includes("div_ReceivedMsg_Text"); }
+    querySelector() { return null; }
+    cloneNode() { const copy = new Element(); copy.text = this.text; return copy; }
     addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
     removeEventListener() {}
     dispatch(name) { for (const fn of this.events[name] ?? []) fn({ preventDefault() {}, stopPropagation() {} }); }
@@ -56,6 +61,7 @@ function createHarness() {
       disconnect() {}
     },
     window: {
+      ...(linkCapture ? {linkContext:{capture:linkCapture}} : {}),
       innerWidth: 1000, innerHeight: 800,
       addEventListener(name, listener) { if (name === "scroll") scrollListeners.add(listener); },
       removeEventListener(name, listener) { if (name === "scroll") scrollListeners.delete(listener); },
@@ -87,7 +93,7 @@ function createHarness() {
     autowatchEnabled = true;
     autoScanImagesEnabled = true;
     globalThis.audit = {
-      inspectSingleImage, closeQrBubble, startObserver, showQrBubble,
+      inspectSingleImage, closeQrBubble, startObserver, showQrBubble, enqueueMessage, flushBatch,
       disableImages() { autoScanImagesEnabled = false; refreshImagesForModeChange(); }
     };
   })();`), context);
@@ -96,6 +102,7 @@ function createHarness() {
   parent.appendChild(img);
   return {
     ...context.audit, img, body, requests, captures,
+    makeMessage(text) { const node = new Element(); node.textContent = text; return node; },
     scroll() { for (const listener of [...scrollListeners]) listener(); },
     insertMessageBatch() {
       const nodes = Array.from({ length: 4 }, () => {
@@ -121,6 +128,27 @@ const result = {
   level: "GREEN",
   qr: { found: true, valid: true, bank: "Vietcombank", accountFull: "1049840057" },
 };
+
+test("a message containing a link is analyzed as complete text while link inspection remains enabled", () => {
+  const captures = [];
+  const h = createHarness({linkCapture(node,text) {
+    captures.push(text);
+    return {urls:["https://vietcombank-xacminh.example"]};
+  }});
+  const text = "Anh bên ngân hàng đây em. Tài khoản em đang gặp vấn đề. Còn 5 phút nữa thôi. https://vietcombank-xacminh.example Làm theo hướng dẫn giúp anh nhé.";
+  const node = h.makeMessage(text);
+  h.enqueueMessage(node);
+  h.flushBatch();
+  const request = h.requests.find(r => r.message.type === "AUTOWATCH_ANALYZE");
+  assert.ok(request, "URL presence must not bypass the full-message pipeline");
+  assert.equal(request.message.text,text);
+  assert.equal(captures[0],text);
+  request.callback({ok:true,result:{level:"RED",reasons:[{message:"Mạo danh và đường link đáng ngờ"}]}});
+  assert.equal(node.style.backgroundColor,"#fef2f2");
+  assert.match(node.textContent,/Xem giải thích/);
+  h.enqueueMessage(node);
+  assert.equal(h.requests.filter(r=>r.message.type==="AUTOWATCH_ANALYZE").length,1);
+});
 
 test("automatic images wait for load, preserve PNG detail and show bubble without a click", () => {
   const h = createHarness();
